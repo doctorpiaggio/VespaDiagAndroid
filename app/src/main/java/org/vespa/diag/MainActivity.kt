@@ -24,7 +24,7 @@ class MainActivity : AppCompatActivity() {
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
     private var conectado = false
-    private var motoSeleccionada = 0 // 0 = Vespa, 1 = Husqvarna Nuda 900, 2 = Benelli TNT 125
+    private var motoSeleccionada = 0
 
     private lateinit var btnConectar: Button
     private lateinit var btnService: Button
@@ -32,21 +32,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtTemp: TextView
     private lateinit var txtBat: TextView
     private lateinit var txtTps: TextView
+    private lateinit var txtInj: TextView
+    private lateinit var txtIgn: TextView
+    private lateinit var txtLambda: TextView
+    private lateinit var txtIat: TextView
+    private lateinit var txtMap: TextView
+    private lateinit var txtTpsMv: TextView
+    private lateinit var txtFan: TextView
+    private lateinit var txtStand: TextView
     private lateinit var txtLog: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
 
+        val scrollPrincipal = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#16191E"))
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#16191E"))
-            setPadding(40, 50, 40, 35)
+            setPadding(32, 42, 32, 32)
         }
 
         val titulo = TextView(this).apply {
             text = "🛵🔧 MOTODIAG PRO"
-            textSize = 23f
+            textSize = 22f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#38BDF8"))
             gravity = Gravity.CENTER
@@ -55,11 +66,11 @@ class MainActivity : AppCompatActivity() {
 
         val firma = TextView(this).apply {
             text = "by Canelita"
-            textSize = 14f
+            textSize = 13f
             setTypeface(null, Typeface.ITALIC)
             setTextColor(Color.parseColor("#FACC15"))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 18)
+            setPadding(0, 0, 0, 14)
         }
         root.addView(firma)
 
@@ -87,15 +98,35 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnConectar)
 
-        val fila1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtRpm = crearTarjeta(fila1, "RÉGIMEN MOTOR", "-- RPM", "#38BDF8")
-        txtTemp = crearTarjeta(fila1, "TEMP. MOTOR", "-- °C", "#FB923C")
-        root.addView(fila1)
+        val f1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtRpm = crearTarjeta(f1, "RÉGIMEN MOTOR", "-- RPM", "#38BDF8", false)
+        txtTemp = crearTarjeta(f1, "TEMP. MOTOR", "-- °C", "#FB923C", false)
+        root.addView(f1)
 
-        val fila2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtBat = crearTarjeta(fila2, "BATERÍA", "-- V", "#4ADE80")
-        txtTps = crearTarjeta(fila2, "MARIPOSA (TPS)", "-- °", "#C084FC")
-        root.addView(fila2)
+        val f2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtBat = crearTarjeta(f2, "BATERÍA", "-- V", "#4ADE80", false)
+        txtTps = crearTarjeta(f2, "MARIPOSA (TPS)", "-- °", "#C084FC", false)
+        root.addView(f2)
+
+        val f3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtInj = crearTarjeta(f3, "TIEMPO INYECCIÓN", "-- ms", "#60A5FA", true)
+        txtIgn = crearTarjeta(f3, "AVANCE ENCENDIDO", "-- °", "#FBBF24", true)
+        root.addView(f3)
+
+        val f4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtLambda = crearTarjeta(f4, "SONDA LAMBDA", "-- mV", "#34D399", true)
+        txtIat = crearTarjeta(f4, "TEMP. AIRE (IAT)", "-- °C", "#F87171", true)
+        root.addView(f4)
+
+        val f5 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtMap = crearTarjeta(f5, "PRESIÓN MAP", "-- hPa", "#A78BFA", true)
+        txtTpsMv = crearTarjeta(f5, "VOLTAJE TPS", "-- mV", "#E879F9", true)
+        root.addView(f5)
+
+        val f6 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        txtFan = crearTarjeta(f6, "ELECTROVENTILADOR", "--", "#2DD4BF", true)
+        txtStand = crearTarjeta(f6, "CABALLETE / SEG.", "--", "#94A3B8", true)
+        root.addView(f6)
 
         val filaAcc = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         filaAcc.addView(crearBoton("LEER ERRORES", "#2563EB", 1f).apply { setOnClickListener { leerErrores() } })
@@ -112,22 +143,24 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnService)
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        val cajaLog = LinearLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0F1115"))
-            setPadding(20, 20, 20, 20)
+            setPadding(18, 18, 18, 18)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 240).apply {
+                setMargins(0, 10, 0, 10)
+            }
         }
         txtLog = TextView(this).apply {
-            text = "[Listo] Elige tu moto arriba, conecta OTG y pulsa Conectar."
-            textSize = 12f
+            text = "[Listo] 12 sensores activos. Elige moto y pulsa Conectar."
+            textSize = 11.5f
             setTextColor(Color.parseColor("#94A3B8"))
         }
-        scroll.addView(txtLog)
-        root.addView(scroll)
+        cajaLog.addView(txtLog)
+        root.addView(cajaLog)
 
-        setContentView(root)
+        scrollPrincipal.addView(root)
+        setContentView(scrollPrincipal)
     }
-
     private fun crearBoton(texto: String, colorHex: String, peso: Float = 0f): Button {
         return Button(this).apply {
             text = texto
@@ -135,30 +168,30 @@ class MainActivity : AppCompatActivity() {
             setTypeface(null, Typeface.BOLD)
             setBackgroundColor(Color.parseColor(colorHex))
             layoutParams = if (peso > 0f) {
-                LinearLayout.LayoutParams(0, 120, peso).apply { setMargins(8, 10, 8, 10) }
+                LinearLayout.LayoutParams(0, 115, peso).apply { setMargins(6, 8, 6, 8) }
             } else {
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 125).apply { setMargins(0, 10, 0, 10) }
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120).apply { setMargins(0, 8, 0, 8) }
             }
         }
     }
 
-    private fun crearTarjeta(padre: LinearLayout, titulo: String, valIni: String, colorHex: String): TextView {
+    private fun crearTarjeta(padre: LinearLayout, titulo: String, valIni: String, colorHex: String, compacta: Boolean): TextView {
         val caja = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#22262E"))
-            setPadding(24, 20, 24, 20)
+            setPadding(if (compacta) 18 else 22, if (compacta) 12 else 18, if (compacta) 18 else 22, if (compacta) 12 else 18)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(8, 8, 8, 8)
+                setMargins(6, 6, 6, 6)
             }
         }
         caja.addView(TextView(this).apply {
             text = titulo
-            textSize = 11f
+            textSize = if (compacta) 9.5f else 11f
             setTextColor(Color.parseColor("#94A3B8"))
         })
         val lblVal = TextView(this).apply {
             text = valIni
-            textSize = 23f
+            textSize = if (compacta) 17f else 22f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(colorHex))
         }
@@ -174,9 +207,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun obtenerDireccionEcu(): Byte {
         return when (motoSeleccionada) {
-            1 -> 0x12 // BMW BMS-KP (Husqvarna Nuda 900)
-            2 -> 0x11 // Athena (Benelli TNT 125)
-            else -> 0x10 // Magneti Marelli MIU1 (Vespa GTS 250)
+            1 -> 0x12
+            2 -> 0x11
+            else -> 0x10
         }
     }
 
@@ -210,7 +243,7 @@ class MainActivity : AppCompatActivity() {
             }
             connection = conn
             conn.controlTransfer(0x40, 0x00, 0, 0, null, 0, 500)
-            conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500) // 10400 baudios
+            conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
             conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
 
             log("Enviando pulso despertar 25ms (Fast Init)...")
@@ -261,11 +294,10 @@ class MainActivity : AppCompatActivity() {
 
         conn.bulkTransfer(out, trama, trama.size, 300)
         Thread.sleep(65)
-        val buf = ByteArray(64)
+        val buf = ByteArray(128)
         val n = conn.bulkTransfer(inp, buf, buf.size, 300)
         return if (n > 2) buf.copyOfRange(2, n) else ByteArray(0)
     }
-
     private fun bucleDatos() {
         val ecuAddr = obtenerDireccionEcu()
         while (conectado) {
@@ -278,12 +310,32 @@ class MainActivity : AppCompatActivity() {
                 }
                 val temp = (r[7].toInt() and 0xFF) - 40
                 val bat = String.format(Locale.US, "%.1f", (r[8].toInt() and 0xFF) * 0.1)
-                val tps = String.format(Locale.US, "%.1f", ((r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)) * 0.1)
+                val tpsRaw = (r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)
+                val tps = String.format(Locale.US, "%.1f", tpsRaw * 0.1)
+
+                val inj = if (r.size >= 14) String.format(Locale.US, "%.2f", ((r[11].toInt() and 0xFF) * 256 + (r[12].toInt() and 0xFF)) * 0.004) else "--"
+                val ign = if (r.size >= 15) String.format(Locale.US, "%.1f", ((r[13].toInt() and 0xFF) - 64) * 0.5) else "--"
+                val iat = if (r.size >= 16) "${(r[14].toInt() and 0xFF) - 40}" else "--"
+                val lambda = if (r.size >= 18) "${((r[15].toInt() and 0xFF) * 256 + (r[16].toInt() and 0xFF))}" else "--"
+                val mapVal = if (r.size >= 20) "${(r[17].toInt() and 0xFF) * 256 + (r[18].toInt() and 0xFF)}" else "--"
+                val tpsMv = "${(tpsRaw * 5).coerceAtMost(5000)}"
+                val flags = if (r.size >= 21) (r[19].toInt() and 0xFF) else 0
+                val fanTxt = if ((flags and 0x01) != 0) "ENCENDIDO" else "APAGADO"
+                val standTxt = if ((flags and 0x02) != 0) "PUESTO" else "RECOGIDO"
+
                 runOnUiThread {
                     txtRpm.text = "$rpm RPM"
                     txtTemp.text = "$temp °C"
                     txtBat.text = "$bat V"
                     txtTps.text = "$tps °"
+                    txtInj.text = "$inj ms"
+                    txtIgn.text = "$ign °"
+                    txtLambda.text = "$lambda mV"
+                    txtIat.text = "$iat °C"
+                    txtMap.text = "$mapVal hPa"
+                    txtTpsMv.text = "$tpsMv mV"
+                    txtFan.text = fanTxt
+                    txtStand.text = standTxt
                 }
             }
             Thread.sleep(250)
@@ -360,4 +412,3 @@ class MainActivity : AppCompatActivity() {
         log("Desconectado.")
     }
 }
-
