@@ -24,7 +24,7 @@ class MainActivity : AppCompatActivity() {
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
     private var conectado = false
-    private var motoSeleccionada = 0 // 0 = Vespa, 1 = Husqvarna Nuda 900, 2 = Benelli
+    private var motoSeleccionada = 0 // 0 = Vespa, 1 = Husqvarna Nuda 900, 2 = Benelli TNT 125
 
     private lateinit var btnConectar: Button
     private lateinit var btnService: Button
@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
             val motos = arrayOf(
                 "Vespa GTS 250 (2006 - Marelli MIU1)",
                 "Husqvarna Nuda 900 (BMW BMS-KP)",
-                "Benelli TNT 125 (Athena - Próximamente)"
+                "Benelli TNT 125 (Centralita Athena)"
             )
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, motos)
             setBackgroundColor(Color.parseColor("#2A303C"))
@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
     }
+
     private fun crearBoton(texto: String, colorHex: String, peso: Float = 0f): Button {
         return Button(this).apply {
             text = texto
@@ -171,6 +172,14 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { txtLog.text = "[$hora] $msg\n${txtLog.text}" }
     }
 
+    private fun obtenerDireccionEcu(): Byte {
+        return when (motoSeleccionada) {
+            1 -> 0x12 // BMW BMS-KP (Husqvarna Nuda 900)
+            2 -> 0x11 // Athena (Benelli TNT 125)
+            else -> 0x10 // Magneti Marelli MIU1 (Vespa GTS 250)
+        }
+    }
+
     private fun iniciarConexion() {
         val lista = usbManager?.deviceList?.values?.toList() ?: emptyList()
         if (lista.isEmpty()) {
@@ -210,7 +219,7 @@ class MainActivity : AppCompatActivity() {
             conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
             Thread.sleep(25)
 
-            val ecuAddr: Byte = if (motoSeleccionada == 1) 0x12 else 0x10
+            val ecuAddr = obtenerDireccionEcu()
             val resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
             if (resp.size > 3) {
                 conectado = true
@@ -218,7 +227,11 @@ class MainActivity : AppCompatActivity() {
                     btnConectar.text = "DESCONECTAR"
                     btnConectar.setBackgroundColor(Color.parseColor("#DC2626"))
                 }
-                val nombreEcu = if (motoSeleccionada == 1) "BMW BMS-KP (Nuda 900)" else "Marelli MIU1 (Vespa)"
+                val nombreEcu = when (motoSeleccionada) {
+                    1 -> "BMW BMS-KP (Nuda 900)"
+                    2 -> "Athena (Benelli TNT 125)"
+                    else -> "Marelli MIU1 (Vespa GTS 250)"
+                }
                 log("¡CONECTADO! Centralita $nombreEcu detectada.")
                 bucleDatos()
             } else {
@@ -254,11 +267,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bucleDatos() {
-        val ecuAddr: Byte = if (motoSeleccionada == 1) 0x12 else 0x10
+        val ecuAddr = obtenerDireccionEcu()
         while (conectado) {
             val r = enviarKwp(byteArrayOf(0x21, 0x01), ecuAddr)
             if (r.size >= 12) {
-                val rpm = ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
+                val rpm = if (motoSeleccionada == 2) {
+                    (r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)
+                } else {
+                    ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
+                }
                 val temp = (r[7].toInt() and 0xFF) - 40
                 val bat = String.format(Locale.US, "%.1f", (r[8].toInt() and 0xFF) * 0.1)
                 val tps = String.format(Locale.US, "%.1f", ((r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)) * 0.1)
@@ -275,7 +292,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun leerErrores() {
         if (!conectado) { log("Conecta primero la moto."); return }
-        val ecuAddr: Byte = if (motoSeleccionada == 1) 0x12 else 0x10
+        val ecuAddr = obtenerDireccionEcu()
         thread {
             log("Leyendo memoria de averías...")
             val r = enviarKwp(byteArrayOf(0x18, 0x00, 0xFF.toByte(), 0x00), ecuAddr)
@@ -286,7 +303,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun borrarErrores() {
         if (!conectado) { log("Conecta primero la moto."); return }
-        val ecuAddr: Byte = if (motoSeleccionada == 1) 0x12 else 0x10
+        val ecuAddr = obtenerDireccionEcu()
         thread {
             log("Borrando errores (0x14)...")
             val r = enviarKwp(byteArrayOf(0x14, 0xFF.toByte(), 0x00), ecuAddr)
@@ -297,7 +314,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmarResetTps() {
         if (!conectado) { log("Conecta primero la moto (motor parado, contacto puesto)."); return }
-        val ecuAddr: Byte = if (motoSeleccionada == 1) 0x12 else 0x10
+        val ecuAddr = obtenerDireccionEcu()
         AlertDialog.Builder(this)
             .setTitle("Confirmar Reset TPS")
             .setMessage("Motor PARADO, contacto PUESTO y puño sin tocar.\n\n¿Ejecutar puesta a cero del TPS?")
@@ -343,3 +360,4 @@ class MainActivity : AppCompatActivity() {
         log("Desconectado.")
     }
 }
+
