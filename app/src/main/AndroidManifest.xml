@@ -4,7 +4,8 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
-        android:label="VespaDiag Pro"
+        android:icon="@drawable/icono_vespa"
+        android:label="VespaDiag by Canelita"
         android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar">
         <activity
             android:name=".MainActivity"
