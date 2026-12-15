@@ -41,15 +41,24 @@ class MainActivity : AppCompatActivity() {
             setPadding(40, 60, 40, 40)
         }
 
-        val titulo = TextView(this).apply {
-            text = "MOTO DIAG PRO - K-LINE"
-            textSize = 22f
+                val titulo = TextView(this).apply {
+            text = "🛵🔧 VESPADIAG PRO"
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#38BDF8"))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 20)
         }
         root.addView(titulo)
+
+        val firma = TextView(this).apply {
+            text = "by Canelita"
+            textSize = 15f
+            setTypeface(null, Typeface.ITALIC)
+            setTextColor(Color.parseColor("#FACC15"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 24)
+        }
+        root.addView(firma)
 
         val spinnerMoto = Spinner(this).apply {
             val motos = arrayOf("Vespa GTS 250 (2006 - Marelli MIU1)", "Benelli TNT 125 (Athena - Próximamente)")
