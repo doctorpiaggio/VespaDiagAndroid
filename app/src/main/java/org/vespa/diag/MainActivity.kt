@@ -495,31 +495,28 @@ class MainActivity : AppCompatActivity() {
                 var resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
                 log("FastInit RX: ${resp.joinToString(" ") { "%02X".format(it) }}")
 
-                // MÉTODO B: Si Fast Init no da 0xC1, probar 5-Baud Init (0x10 -> 200ms/bit)
-                if (!resp.contains(0xC1.toByte())) {
-                    log("Probando 5-Baud Init (0x10)...")
-                    Thread.sleep(300)
-                    // 0x10 en binario LSB first con Start(0) y Stop(1): 0, 0,0,0,0,1,0,0,0, 1
-                    val bits = intArrayOf(0, 0, 0, 0, 0, 1, 0, 0, 0, 1)
-                    for (b in bits) {
-                        conn.controlTransfer(0x40, 0x04, if (b == 0) 0x4008 else 0x0008, 0, null, 0, 500)
-                        Thread.sleep(200)
+                                
+                if (resp.contains(0xC1.toByte())) {
+                    conectado = true
+                    runOnUiThread {
+                        txtLedEcu.text = "🟢 2. CENTRALITA (ECU): CONECTADA REAL"
+                        txtLedEcu.setTextColor(Color.parseColor("#4ADE80"))
+                        btnConectarEcu.text = "DESCONECTAR CENTRALITA"
+                        btnConectarEcu.setBackgroundColor(Color.parseColor("#DC2626"))
+                        txtEstadoConexion.text = "● CONECTADO EN VIVO (10400 BPS)"
+                        txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
+                        cambiarPestana(1)
                     }
-                    Thread.sleep(50)
-                    val syncBuf = ByteArray(64)
-                    val nSync = conn.bulkTransfer(epIn!!, syncBuf, syncBuf.size, 300)
-                    if (nSync > 2) {
-                        val sHex = syncBuf.copyOfRange(2, nSync).joinToString(" ") { "%02X".format(it) }
-                        log("5-Baud Sync: $sHex")
-                        // Responder complemento de KW2 (~0x8F = 0x70)
-                        val kw2 = syncBuf[nSync - 1]
-                        val invKw2 = (kw2.toInt().inv() and 0xFF).toByte()
-                        conn.bulkTransfer(epOut!!, byteArrayOf(invKw2), 1, 200)
-                        Thread.sleep(60)
-                        resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
-                        log("5-Baud KWP RX: ${resp.joinToString(" ") { "%02X".format(it) }}")
+                    log("¡CONEXIÓN REAL CONFIRMADA (0xC1)! Abriendo cuadro.")
+                    bucleDatos()
+                } else {
+                    runOnUiThread {
+                        txtLedEcu.text = "🔴 2. CENTRALITA: SIN RESPUESTA"
+                        txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
                     }
+                    log("Sin 0xC1. Vuelve a pulsar 2. CONECTAR CENTRALITA.")
                 }
+
 
                 if (resp.contains(0xC1.toByte())) {
                     conectado = true
