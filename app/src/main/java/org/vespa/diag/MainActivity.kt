@@ -31,9 +31,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vistaTaller: ScrollView
     private lateinit var tabBtns: List<Button>
 
-    private lateinit var btnConectar: Button
+    private lateinit var btnDetectarUsb: Button
+    private lateinit var btnConectarEcu: Button
+    private lateinit var txtLedUsb: TextView
+    private lateinit var txtLedEcu: TextView
     private lateinit var txtPinout: TextView
     private lateinit var txtEstadoConexion: TextView
+
     private lateinit var s2000Cluster: S2000ClusterView
     private lateinit var btnMenuEspecial: Button
 
@@ -129,10 +133,39 @@ class MainActivity : AppCompatActivity() {
         }
         layGaraje.addView(spinnerMoto)
 
-        btnConectar = crearBoton("CONECTAR CABLE INPA (USB-OTG)", "#16A34A").apply {
-            setOnClickListener { if (!conectado) iniciarConexion() else desconectar() }
+                val panelLeds = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#161B22"))
+            setPadding(22, 18, 22, 18)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 10) }
         }
-        layGaraje.addView(btnConectar)
+        txtLedUsb = TextView(this).apply {
+            text = "🔴 1. CABLE USB (FTDI): DESCONECTADO"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF4444"))
+            setPadding(0, 0, 0, 8)
+        }
+        txtLedEcu = TextView(this).apply {
+            text = "🔴 2. CENTRALITA (ECU): SIN CONEXIÓN"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF4444"))
+        }
+        panelLeds.addView(txtLedUsb)
+        panelLeds.addView(txtLedEcu)
+        layGaraje.addView(panelLeds)
+
+        btnDetectarUsb = crearBoton("1. DETECTAR CABLE USB (OTG)", "#2563EB").apply {
+            setOnClickListener { detectarCableUsb() }
+        }
+        layGaraje.addView(btnDetectarUsb)
+
+        btnConectarEcu = crearBoton("2. CONECTAR CENTRALITA", "#16A34A").apply {
+            setOnClickListener { if (!conectado) conectarCentralita() else desconectar() }
+        }
+        layGaraje.addView(btnConectarEcu)
+
 
         val cardPinout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -378,19 +411,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun obtenerDireccionEcu(): Byte = when (motoSeleccionada) { 1 -> 0x12; 2 -> 0x11; else -> 0x10 }
 
-    private fun iniciarConexion() {
+            private fun detectarCableUsb() {
         val lista = usbManager?.deviceList?.values?.toList() ?: emptyList()
-        if (lista.isEmpty()) { log("No se detecta cable USB. Activa OTG en Xiaomi."); return }
-        val dev = lista[0]
-        if (usbManager?.hasPermission(dev) == false) {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_IMMUTABLE else 0
-            usbManager?.requestPermission(dev, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags))
-            log("Acepta el permiso USB y vuelve a pulsar Conectar.")
+        if (lista.isEmpty()) {
+            txtLedUsb.text = "🔴 1. CABLE USB (FTDI): NO DETECTADO"
+            txtLedUsb.setTextColor(Color.parseColor("#EF4444"))
+            log("No se detecta cable USB. Activa OTG en Xiaomi.")
             return
         }
-        thread { conectarFtdi(dev) }
-    }
-    private fun conectarFtdi(dev: UsbDevice) {
+        val dev = lista[0]
+        if (usbManager?.hasPermission(dev) == false) {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+            usbManager?.requestPermission(dev, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags))
+            txtLedUsb.text = "🟡 1. CABLE USB: ESPERANDO PERMISO..."
+            txtLedUsb.setTextColor(Color.parseColor("#FACC15"))
+            log("Acepta el permiso USB en pantalla y pulsa de nuevo el botón 1.")
+            return
+        }
         try {
             val intf = dev.getInterface(0)
             val conn = usbManager?.openDevice(dev) ?: return
@@ -406,33 +443,62 @@ class MainActivity : AppCompatActivity() {
             conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
             conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
 
-            log("Enviando pulso despertar 25ms (Fast Init)...")
-            conn.controlTransfer(0x40, 0x04, 0x4008, 0, null, 0, 500)
-            Thread.sleep(25)
-            conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
-            Thread.sleep(25)
-
-            val resp = enviarKwp(byteArrayOf(0x81.toByte()), obtenerDireccionEcu())
-            if (resp.size > 3) {
-                conectado = true
-                runOnUiThread {
-                    btnConectar.text = "DESCONECTAR"
-                    btnConectar.setBackgroundColor(Color.parseColor("#DC2626"))
-                    txtEstadoConexion.text = "● CONECTADO EN VIVO (10400 BPS)"
-                    txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
-                    cambiarPestana(1)
-                }
-                log("¡CONECTADO! Abriendo Cuadro S2000 en tiempo real.")
-                bucleDatos()
-            } else {
-                log("Sin respuesta de la ECU. Revisa contacto y pines.")
-                desconectar()
-            }
+            txtLedUsb.text = "🟢 1. CABLE USB (FTDI): CONECTADO OK"
+            txtLedUsb.setTextColor(Color.parseColor("#4ADE80"))
+            log("Cable INPA listo. Ahora pulsa '2. CONECTAR CENTRALITA'.")
         } catch (e: Exception) {
-            log("Error USB: ${e.message}")
-            desconectar()
+            txtLedUsb.text = "🔴 1. CABLE USB: ERROR AL ABRIR"
+            txtLedUsb.setTextColor(Color.parseColor("#EF4444"))
+            log("Error abriendo cable USB: ${e.message}")
         }
     }
+
+    private fun conectarCentralita() {
+        val conn = connection
+        if (conn == null) {
+            log("⚠️ Pulsa primero '1. DETECTAR CABLE USB' hasta que salga en verde.")
+            return
+        }
+        thread {
+            try {
+                runOnUiThread {
+                    txtLedEcu.text = "🟡 2. CENTRALITA: DESPERTANDO (25MS)..."
+                    txtLedEcu.setTextColor(Color.parseColor("#FACC15"))
+                }
+                log("Enviando pulso despertar 25ms (Fast Init)...")
+                conn.controlTransfer(0x40, 0x04, 0x4008, 0, null, 0, 500)
+                Thread.sleep(25)
+                conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
+                Thread.sleep(25)
+
+                val resp = enviarKwp(byteArrayOf(0x81.toByte()), obtenerDireccionEcu())
+                if (resp.size > 3) {
+                    conectado = true
+                    runOnUiThread {
+                        txtLedEcu.text = "🟢 2. CENTRALITA (ECU): CONECTADA EN VIVO"
+                        txtLedEcu.setTextColor(Color.parseColor("#4ADE80"))
+                        btnConectarEcu.text = "DESCONECTAR CENTRALITA"
+                        btnConectarEcu.setBackgroundColor(Color.parseColor("#DC2626"))
+                        txtEstadoConexion.text = "● CONECTADO EN VIVO (10400 BPS)"
+                        txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
+                        cambiarPestana(1)
+                    }
+                    log("¡CONECTADO! Abriendo Cuadro S2000 en tiempo real.")
+                    bucleDatos()
+                } else {
+                    runOnUiThread {
+                        txtLedEcu.text = "🔴 2. CENTRALITA: SIN RESPUESTA"
+                        txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
+                    }
+                    log("El cable funciona, pero la moto/coche no responde. Revisa contacto y pines.")
+                }
+            } catch (e: Exception) {
+                log("Error comunicando con ECU: ${e.message}")
+            }
+        }
+    }
+
+
 
     private fun enviarKwp(payload: ByteArray, destino: Byte = 0x10): ByteArray {
         val conn = connection ?: return ByteArray(0)
@@ -611,13 +677,17 @@ class MainActivity : AppCompatActivity() {
         }.setNegativeButton("Cerrar", null).show()
     }
 
-    private fun desconectar() {
+        private fun desconectar() {
         conectado = false
         try { connection?.close() } catch (_: Exception) {}
         connection = null
         runOnUiThread {
-            btnConectar.text = "CONECTAR CABLE INPA (USB-OTG)"
-            btnConectar.setBackgroundColor(Color.parseColor("#16A34A"))
+            txtLedUsb.text = "🔴 1. CABLE USB (FTDI): DESCONECTADO"
+            txtLedUsb.setTextColor(Color.parseColor("#EF4444"))
+            txtLedEcu.text = "🔴 2. CENTRALITA (ECU): SIN CONEXIÓN"
+            txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
+            btnConectarEcu.text = "2. CONECTAR CENTRALITA"
+            btnConectarEcu.setBackgroundColor(Color.parseColor("#16A34A"))
             txtEstadoConexion.text = "● DESCONECTADO (MODO ESPERA)"
             txtEstadoConexion.setTextColor(Color.parseColor("#EF4444"))
         }
