@@ -518,26 +518,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
 
-                if (resp.contains(0xC1.toByte())) {
-                    conectado = true
-                    runOnUiThread {
-                        txtLedEcu.text = "🟢 2. CENTRALITA (ECU): CONECTADA REAL"
-                        txtLedEcu.setTextColor(Color.parseColor("#4ADE80"))
-                        btnConectarEcu.text = "DESCONECTAR CENTRALITA"
-                        btnConectarEcu.setBackgroundColor(Color.parseColor("#DC2626"))
-                        txtEstadoConexion.text = "● CONECTADO EN VIVO (10400 BPS)"
-                        txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
-                        cambiarPestana(1)
-                    }
-                    log("¡CONECTADO (0xC1)! Abriendo cuadro.")
-                    bucleDatos()
-                } else {
-                    runOnUiThread {
-                        txtLedEcu.text = "🔴 2. CENTRALITA: SIN RESPUESTA"
-                        txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
-                    }
-                    log("Sin respuesta. Si tienes el Smart 452 cerca, pruébalo ahí para verificar el cable.")
-                }
+                
             } catch (e: Exception) {
                 log("Error ECU: ${e.message}")
             }
