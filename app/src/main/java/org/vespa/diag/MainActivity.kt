@@ -458,7 +458,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun conectarCentralita() {
+        private fun conectarCentralita() {
         val conn = connection
         if (conn == null) {
             log("⚠️ Pulsa primero '1. DETECTAR CABLE USB' hasta que salga en verde.")
@@ -466,21 +466,35 @@ class MainActivity : AppCompatActivity() {
         }
         thread {
             try {
+                val basura = ByteArray(256)
+                epIn?.let { conn.bulkTransfer(it, basura, basura.size, 80) }
+
                 runOnUiThread {
-                    txtLedEcu.text = "🟡 2. CENTRALITA: DESPERTANDO (25MS)..."
+                    txtLedEcu.text = "🟡 2. CENTRALITA: DESPERTANDO (25.0MS HW)..."
                     txtLedEcu.setTextColor(Color.parseColor("#FACC15"))
                 }
-                log("Enviando pulso despertar 25ms (Fast Init)...")
-                conn.controlTransfer(0x40, 0x04, 0x4008, 0, null, 0, 500)
-                Thread.sleep(25)
-                conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
-                Thread.sleep(25)
 
-                val resp = enviarKwp(byteArrayOf(0x81.toByte()), obtenerDireccionEcu())
-                if (resp.size > 3) {
+                // 1. Poner Latency Timer del FTDI a 1 ms (clave para Piaggio/Marelli)
+                conn.controlTransfer(0x40, 0x09, 1, 0, null, 0, 500)
+                // Asegurar línea en alto (reposo) durante 300 ms
+                conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
+                Thread.sleep(300)
+
+                // 2. Generar pulso bajo de 25.00 ms exactos por hardware (360 baudios -> divisor 0x208D + byte 0x00)
+                conn.controlTransfer(0x40, 0x03, 0x208D, 0, null, 0, 500)
+                conn.bulkTransfer(epOut!!, byteArrayOf(0x00), 1, 200)
+                Thread.sleep(48) // 25ms en bajo + 23ms en alto = 48-50ms exactos hasta StartCommunication
+
+                // 3. Volver a 10400 baudios (divisor 0x0120) y enviar StartCommunication (0x81)
+                conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
+                val ecuAddr = obtenerDireccionEcu()
+                val resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
+                log("Resp MIU1: ${resp.joinToString(" ") { "%02X".format(it) }}")
+
+                if (resp.contains(0xC1.toByte())) {
                     conectado = true
                     runOnUiThread {
-                        txtLedEcu.text = "🟢 2. CENTRALITA (ECU): CONECTADA EN VIVO"
+                        txtLedEcu.text = "🟢 2. CENTRALITA (ECU): CONECTADA REAL"
                         txtLedEcu.setTextColor(Color.parseColor("#4ADE80"))
                         btnConectarEcu.text = "DESCONECTAR CENTRALITA"
                         btnConectarEcu.setBackgroundColor(Color.parseColor("#DC2626"))
@@ -488,20 +502,21 @@ class MainActivity : AppCompatActivity() {
                         txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
                         cambiarPestana(1)
                     }
-                    log("¡CONECTADO! Abriendo Cuadro S2000 en tiempo real.")
+                    log("¡CONEXIÓN REAL CONFIRMADA (0xC1)! Abriendo cuadro.")
                     bucleDatos()
                 } else {
                     runOnUiThread {
                         txtLedEcu.text = "🔴 2. CENTRALITA: SIN RESPUESTA"
                         txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
                     }
-                    log("El cable funciona, pero la moto/coche no responde. Revisa contacto y pines.")
+                    log("Sin respuesta 0xC1. Comprueba interruptor INPA en la otra posición.")
                 }
             } catch (e: Exception) {
                 log("Error comunicando con ECU: ${e.message}")
             }
         }
     }
+
 
 
 
