@@ -383,7 +383,7 @@ class MainActivity : AppCompatActivity() {
         if (lista.isEmpty()) { log("No se detecta cable USB. Activa OTG en Xiaomi."); return }
         val dev = lista[0]
         if (usbManager?.hasPermission(dev) == false) {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_INMUTABLE else 0
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_IMMUTABLE else 0
             usbManager?.requestPermission(dev, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags))
             log("Acepta el permiso USB y vuelve a pulsar Conectar.")
             return
