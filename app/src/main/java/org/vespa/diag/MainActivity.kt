@@ -463,7 +463,7 @@ class MainActivity : AppCompatActivity() {
         while (System.nanoTime() < fin) { /* espera precisa */ }
     }
 
-    private fun conectarCentralita() {
+        private fun conectarCentralita() {
         val conn = connection
         if (conn == null) {
             log("⚠️ Pulsa primero '1. DETECTAR CABLE USB' hasta que salga en verde.")
@@ -475,25 +475,51 @@ class MainActivity : AppCompatActivity() {
                 epIn?.let { conn.bulkTransfer(it, basura, basura.size, 80) }
 
                 runOnUiThread {
-                    txtLedEcu.text = "🟡 2. CENTRALITA: DESPERTANDO (25.00MS)..."
+                    txtLedEcu.text = "🟡 2. CENTRALITA: PROBANDO 5-BAUD Y FAST..."
                     txtLedEcu.setTextColor(Color.parseColor("#FACC15"))
                 }
 
-                // Latency Timer FTDI a 1 ms y 10400 baudios (0x0120)
+                // 1. Configurar FTDI: Latency 1ms + 8N1 (0x0008)
                 conn.controlTransfer(0x40, 0x09, 1, 0, null, 0, 500)
-                conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
                 conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
-                Thread.sleep(300)
 
-                // Pulso exacto por nanosegundos: 25.00 ms BAJO + 25.00 ms ALTO
+                // MÉTODO A: Fast Init (25ms Break)
+                conn.controlTransfer(0x40, 0x03, 0x0120, 0, null, 0, 500)
+                Thread.sleep(300)
                 conn.controlTransfer(0x40, 0x04, 0x4008, 0, null, 0, 500)
-                esperarExactoMs(25.0)
+                Thread.sleep(25)
                 conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
-                esperarExactoMs(25.0)
+                Thread.sleep(25)
 
                 val ecuAddr = obtenerDireccionEcu()
-                val resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
-                log("Resp MIU1: ${resp.joinToString(" ") { "%02X".format(it) }}")
+                var resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
+                log("FastInit RX: ${resp.joinToString(" ") { "%02X".format(it) }}")
+
+                // MÉTODO B: Si Fast Init no da 0xC1, probar 5-Baud Init (0x10 -> 200ms/bit)
+                if (!resp.contains(0xC1.toByte())) {
+                    log("Probando 5-Baud Init (0x10)...")
+                    Thread.sleep(300)
+                    // 0x10 en binario LSB first con Start(0) y Stop(1): 0, 0,0,0,0,1,0,0,0, 1
+                    val bits = intArrayOf(0, 0, 0, 0, 0, 1, 0, 0, 0, 1)
+                    for (b in bits) {
+                        conn.controlTransfer(0x40, 0x04, if (b == 0) 0x4008 else 0x0008, 0, null, 0, 500)
+                        Thread.sleep(200)
+                    }
+                    Thread.sleep(50)
+                    val syncBuf = ByteArray(64)
+                    val nSync = conn.bulkTransfer(epIn!!, syncBuf, syncBuf.size, 300)
+                    if (nSync > 2) {
+                        val sHex = syncBuf.copyOfRange(2, nSync).joinToString(" ") { "%02X".format(it) }
+                        log("5-Baud Sync: $sHex")
+                        // Responder complemento de KW2 (~0x8F = 0x70)
+                        val kw2 = syncBuf[nSync - 1]
+                        val invKw2 = (kw2.toInt().inv() and 0xFF).toByte()
+                        conn.bulkTransfer(epOut!!, byteArrayOf(invKw2), 1, 200)
+                        Thread.sleep(60)
+                        resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
+                        log("5-Baud KWP RX: ${resp.joinToString(" ") { "%02X".format(it) }}")
+                    }
+                }
 
                 if (resp.contains(0xC1.toByte())) {
                     conectado = true
@@ -506,17 +532,17 @@ class MainActivity : AppCompatActivity() {
                         txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
                         cambiarPestana(1)
                     }
-                    log("¡CONEXIÓN REAL CONFIRMADA (0xC1)! Abriendo cuadro.")
+                    log("¡CONECTADO (0xC1)! Abriendo cuadro.")
                     bucleDatos()
                 } else {
                     runOnUiThread {
                         txtLedEcu.text = "🔴 2. CENTRALITA: SIN RESPUESTA"
                         txtLedEcu.setTextColor(Color.parseColor("#EF4444"))
                     }
-                    log("Sin 0xC1. Cambia el interruptor del cable INPA al otro lado y reintenta.")
+                    log("Sin respuesta. Si tienes el Smart 452 cerca, pruébalo ahí para verificar el cable.")
                 }
             } catch (e: Exception) {
-                log("Error comunicando con ECU: ${e.message}")
+                log("Error ECU: ${e.message}")
             }
         }
     }
