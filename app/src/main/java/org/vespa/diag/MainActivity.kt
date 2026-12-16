@@ -565,7 +565,7 @@ class MainActivity : AppCompatActivity() {
         trama[trama.size - 1] = (sum and 0xFF).toByte()
 
         conn.bulkTransfer(out, trama, trama.size, 300)
-        Thread.sleep(75)
+        Thread.sleep(150)
         val buf = ByteArray(128)
         val n = conn.bulkTransfer(inp, buf, buf.size, 300)
         if (n <= 2) return ByteArray(0)
