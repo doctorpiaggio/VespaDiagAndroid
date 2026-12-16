@@ -2,8 +2,7 @@ package org.vespa.diag
 
 import android.app.PendingIntent
 import android.content.*
-import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.*
 import android.hardware.usb.*
 import android.os.Build
 import android.os.Bundle
@@ -26,8 +25,18 @@ class MainActivity : AppCompatActivity() {
     private var conectado = false
     private var motoSeleccionada = 0
 
+    private lateinit var vistaGaraje: ScrollView
+    private lateinit var vistaCuadro: ScrollView
+    private lateinit var vistaAverias: ScrollView
+    private lateinit var vistaTaller: ScrollView
+    private lateinit var tabBtns: List<Button>
+
     private lateinit var btnConectar: Button
+    private lateinit var txtPinout: TextView
+    private lateinit var txtEstadoConexion: TextView
+    private lateinit var s2000Cluster: S2000ClusterView
     private lateinit var btnMenuEspecial: Button
+
     private lateinit var txtRpm: TextView
     private lateinit var txtTemp: TextView
     private lateinit var txtBat: TextView
@@ -40,39 +49,63 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtTpsMv: TextView
     private lateinit var txtFan: TextView
     private lateinit var txtStand: TextView
+    private lateinit var txtAverias: TextView
     private lateinit var txtLog: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
 
-        val scrollPrincipal = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#16191E"))
-        }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 42, 32, 32)
+            setBackgroundColor(Color.parseColor("#0B0D10"))
         }
 
-        val titulo = TextView(this).apply {
-            text = "🛵🔧 MOTODIAG PRO"
-            textSize = 22f
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#12151B"))
+            setPadding(24, 36, 24, 16)
+        }
+        header.addView(TextView(this).apply {
+            text = "🛵🔧 MOTODIAG PRO  •  by Canelita"
+            textSize = 17f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#FF9500"))
             gravity = Gravity.CENTER
+        })
+        txtEstadoConexion = TextView(this).apply {
+            text = "● DESCONECTADO (MODO ESPERA)"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF4444"))
+            gravity = Gravity.CENTER
+            setPadding(0, 6, 0, 12)
         }
-        root.addView(titulo)
+        header.addView(txtEstadoConexion)
 
-        val firma = TextView(this).apply {
-            text = "by Canelita"
-            textSize = 13f
-            setTypeface(null, Typeface.ITALIC)
-            setTextColor(Color.parseColor("#FACC15"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
+        val tabBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val nombresTabs = listOf("GARAJE", "CUADRO", "AVERÍAS", "TALLER")
+        tabBtns = nombresTabs.mapIndexed { idx, nombre ->
+            Button(this).apply {
+                text = nombre
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, 95, 1f).apply { setMargins(4, 0, 4, 0) }
+                setOnClickListener { cambiarPestana(idx) }
+            }.also { tabBar.addView(it) }
         }
-        root.addView(firma)
+        header.addView(tabBar)
+        root.addView(header)
+        vistaGaraje = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
+        val layGaraje = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 28) }
+
+        layGaraje.addView(TextView(this).apply {
+            text = "SELECCIONA TU VEHÍCULO"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, 8)
+        })
 
         val spinnerMoto = Spinner(this).apply {
             val motos = arrayOf(
@@ -82,91 +115,229 @@ class MainActivity : AppCompatActivity() {
                 "Smart Roadster 452 (Bosch MEG 1.1)"
             )
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, motos)
-            setBackgroundColor(Color.parseColor("#2A303C"))
+            setBackgroundColor(Color.parseColor("#1E242E"))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                     motoSeleccionada = pos
-                    actualizarTextoBotonEspecial()
+                    actualizarDatosVehiculo()
                     if (conectado) desconectar()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-        root.addView(spinnerMoto)
+        layGaraje.addView(spinnerMoto)
 
         btnConectar = crearBoton("CONECTAR CABLE INPA (USB-OTG)", "#16A34A").apply {
             setOnClickListener { if (!conectado) iniciarConexion() else desconectar() }
         }
-        root.addView(btnConectar)
+        layGaraje.addView(btnConectar)
+
+        val cardPinout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#161B22"))
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 14, 0, 0) }
+        }
+        cardPinout.addView(TextView(this).apply {
+            text = "🔌 GUÍA RÁPIDA DE CONEXIÓN Y PINES"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FF9500"))
+            setPadding(0, 0, 0, 8)
+        })
+        txtPinout = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
+        }
+        cardPinout.addView(txtPinout)
+        layGaraje.addView(cardPinout)
+        vistaGaraje.addView(layGaraje)
+        root.addView(vistaGaraje)
+
+        vistaCuadro = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f); visibility = View.GONE }
+        val layCuadro = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 24) }
+
+        s2000Cluster = S2000ClusterView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 470).apply { setMargins(0, 0, 0, 12) }
+        }
+        layCuadro.addView(s2000Cluster)
 
         val f1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtRpm = crearTarjeta(f1, "RÉGIMEN MOTOR", "-- RPM", "#38BDF8", false)
-        txtTemp = crearTarjeta(f1, "TEMP. MOTOR", "-- °C", "#FB923C", false)
-        root.addView(f1)
+        txtRpm = crearTarjeta(f1, "RÉGIMEN MOTOR", "-- RPM", "#FF9500")
+        txtTemp = crearTarjeta(f1, "TEMP. MOTOR", "-- °C", "#FB923C")
+        layCuadro.addView(f1)
 
         val f2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtBat = crearTarjeta(f2, "BATERÍA", "-- V", "#4ADE80", false)
-        txtTps = crearTarjeta(f2, "MARIPOSA (TPS)", "-- °", "#C084FC", false)
-        root.addView(f2)
+        txtBat = crearTarjeta(f2, "BATERÍA", "-- V", "#4ADE80")
+        txtTps = crearTarjeta(f2, "MARIPOSA (TPS)", "-- °", "#C084FC")
+        layCuadro.addView(f2)
 
         val f3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtInj = crearTarjeta(f3, "TIEMPO INYECCIÓN", "-- ms", "#60A5FA", true)
-        txtIgn = crearTarjeta(f3, "AVANCE ENCENDIDO", "-- °", "#FBBF24", true)
-        root.addView(f3)
+        txtInj = crearTarjeta(f3, "TIEMPO INYECCIÓN", "-- ms", "#60A5FA")
+        txtIgn = crearTarjeta(f3, "AVANCE ENCENDIDO", "-- °", "#FBBF24")
+        layCuadro.addView(f3)
 
         val f4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtLambda = crearTarjeta(f4, "SONDA LAMBDA", "-- mV", "#34D399", true)
-        txtIat = crearTarjeta(f4, "TEMP. AIRE (IAT)", "-- °C", "#F87171", true)
-        root.addView(f4)
+        txtLambda = crearTarjeta(f4, "SONDA LAMBDA", "-- mV", "#34D399")
+        txtIat = crearTarjeta(f4, "TEMP. AIRE (IAT)", "-- °C", "#F87171")
+        layCuadro.addView(f4)
 
         val f5 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtMap = crearTarjeta(f5, "PRESIÓN MAP / TURBO", "-- hPa", "#A78BFA", true)
-        txtTpsMv = crearTarjeta(f5, "VOLTAJE TPS", "-- mV", "#E879F9", true)
-        root.addView(f5)
+        txtMap = crearTarjeta(f5, "PRESIÓN MAP / TURBO", "-- hPa", "#A78BFA")
+        txtTpsMv = crearTarjeta(f5, "VOLTAJE TPS", "-- mV", "#E879F9")
+        layCuadro.addView(f5)
 
         val f6 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtFan = crearTarjeta(f6, "ELECTROVENTILADOR", "--", "#2DD4BF", true)
-        txtStand = crearTarjeta(f6, "CABALLETE / FRENO", "--", "#94A3B8", true)
-        root.addView(f6)
+        txtFan = crearTarjeta(f6, "ELECTROVENTILADOR", "--", "#2DD4BF")
+        txtStand = crearTarjeta(f6, "CABALLETE / FRENO", "--", "#94A3B8")
+        layCuadro.addView(f6)
 
-        val filaAcc = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        filaAcc.addView(crearBoton("LEER ERRORES", "#2563EB", 1f).apply { setOnClickListener { leerErrores() } })
-        filaAcc.addView(crearBoton("BORRAR ERRORES", "#D97706", 1f).apply { setOnClickListener { borrarErrores() } })
-        root.addView(filaAcc)
+        vistaCuadro.addView(layCuadro)
+        root.addView(vistaCuadro)
+        vistaAverias = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f); visibility = View.GONE }
+        val layAverias = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 28) }
 
-        root.addView(crearBoton("RESETEAR TPS (PUESTA A CERO)", "#DC2626").apply {
+        val filaErr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        filaErr.addView(crearBoton("🔍 LEER ERRORES", "#2563EB", 1f).apply { setOnClickListener { leerErrores() } })
+        filaErr.addView(crearBoton("🗑️ BORRAR ERRORES", "#D97706", 1f).apply { setOnClickListener { borrarErrores() } })
+        layAverias.addView(filaErr)
+
+        txtAverias = TextView(this).apply {
+            text = "Pulsa LEER ERRORES con el contacto dado para analizar la memoria de averías de la centralita."
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(Color.parseColor("#161B22"))
+            setPadding(24, 24, 24, 24)
+            layoutParams = LinearLayout.LayoutParams(-1, 520).apply { setMargins(0, 16, 0, 0) }
+        }
+        layAverias.addView(txtAverias)
+        vistaAverias.addView(layAverias)
+        root.addView(vistaAverias)
+
+        vistaTaller = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f); visibility = View.GONE }
+        val layTaller = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 28) }
+
+        layTaller.addView(crearBoton("🎯 RESETEAR TPS (PUESTA A CERO)", "#DC2626").apply {
             setOnClickListener { confirmarResetTps() }
         })
 
         btnMenuEspecial = crearBoton("🛵 FUNCIONES ESPECIALES VESPA 250", "#0D9488").apply {
             setOnClickListener { abrirMenuEspecial() }
         }
-        root.addView(btnMenuEspecial)
+        layTaller.addView(btnMenuEspecial)
 
-        val cajaLog = LinearLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0F1115"))
-            setPadding(18, 18, 18, 18)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 240).apply {
-                setMargins(0, 10, 0, 10)
+        layTaller.addView(TextView(this).apply {
+            text = "CONSOLA TÉCNICA EN TIEMPO REAL"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 18, 0, 8)
+        })
+
+        txtLog = TextView(this).apply {
+            text = "[Sistema listo] Selecciona vehículo en GARAJE y pulsa Conectar."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#38BDF8"))
+            setBackgroundColor(Color.parseColor("#050709"))
+            setPadding(20, 20, 20, 20)
+            layoutParams = LinearLayout.LayoutParams(-1, 420)
+        }
+        layTaller.addView(txtLog)
+        vistaTaller.addView(layTaller)
+        root.addView(vistaTaller)
+
+        setContentView(root)
+        cambiarPestana(0)
+        actualizarDatosVehiculo()
+    }
+
+    private fun cambiarPestana(indice: Int) {
+        val vistas = listOf(vistaGaraje, vistaCuadro, vistaAverias, vistaTaller)
+        vistas.forEachIndexed { i, v -> v.visibility = if (i == indice) View.VISIBLE else View.GONE }
+        tabBtns.forEachIndexed { i, b ->
+            if (i == indice) {
+                b.setBackgroundColor(Color.parseColor("#FF9500"))
+                b.setTextColor(Color.BLACK)
+            } else {
+                b.setBackgroundColor(Color.parseColor("#1E242E"))
+                b.setTextColor(Color.parseColor("#CBD5E1"))
             }
         }
-        txtLog = TextView(this).apply {
-            text = "[Listo] 4 vehículos, 12 sensores y menús especiales activos."
-            textSize = 11.5f
-            setTextColor(Color.parseColor("#94A3B8"))
-        }
-        cajaLog.addView(txtLog)
-        root.addView(cajaLog)
-
-        scrollPrincipal.addView(root)
-        setContentView(scrollPrincipal)
     }
-    private fun actualizarTextoBotonEspecial() {
+
+    private fun actualizarDatosVehiculo() {
         btnMenuEspecial.text = when (motoSeleccionada) {
             1 -> "🏍️ FUNCIONES ESPECIALES NUDA 900"
             2 -> "🏍️ FUNCIONES ESPECIALES BENELLI 125"
             3 -> "🏎️ FUNCIONES ESPECIALES SMART 452"
             else -> "🛵 FUNCIONES ESPECIALES VESPA 250"
+        }
+        txtPinout.text = when (motoSeleccionada) {
+            1 -> "• Conector redondo BMW 10 pines (bajo asiento).\n• Usar adaptador OBD2 a BMW 10 pines.\n• Interruptor cable INPA: sin continuidad entre pines 7 y 8.\n• Dirección ECU: 0x12 (BMS-KP) / Cuadro: 0x60."
+            2 -> "• Conector diagnóstico Benelli 5/6 pines (bajo asiento).\n• Pin 7 OBD2 -> Línea K | Pin 4 -> Masa | Pin 16 -> +12V.\n• Interruptor cable INPA: sin continuidad entre pines 7 y 8.\n• Dirección ECU: 0x11 (Athena Euro 4)."
+            3 -> "• Toma OBD2 estándar 16 pines (bajo volante, izquierda).\n• Enchufar cable INPA directo sin adaptadores.\n• Para ajuste embrague: contacto dado, palanca en N y pisar freno.\n• Dirección ECU: 0x10 (Bosch MEG 1.1)."
+            else -> "• Conector Fiat 3 pines (junto a batería / bajo asiento).\n• Pin Izq -> Pin 7 OBD2 | Pin Centro -> Pin 4 (Masa).\n• Pin 16 OBD2 -> Pinza positiva (+) directa a batería.\n• Dirección ECU: 0x10 (Magneti Marelli MIU1)."
+        }
+        s2000Cluster.maxRpm = when (motoSeleccionada) {
+            1 -> 10000
+            2 -> 11000
+            3 -> 7000
+            else -> 10000
+        }
+        s2000Cluster.invalidate()
+    }
+    inner class S2000ClusterView(context: Context) : View(context) {
+        var rpm = 0
+        var maxRpm = 10000
+        var temp = 0
+        var tps = 0f
+        var bat = 0f
+
+        private val pBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0D1015"); style = Paint.Style.FILL }
+        private val pSegOff = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#232832"); style = Paint.Style.STROKE; strokeWidth = 26f }
+        private val pSegAmber = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF9500"); style = Paint.Style.STROKE; strokeWidth = 26f }
+        private val pSegRed = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF2A00"); style = Paint.Style.STROKE; strokeWidth = 26f }
+        private val pTextBig = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFB700"); textSize = 96f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER }
+        private val pTextSub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8"); textSize = 26f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+        private val pBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#38BDF8"); style = Paint.Style.FILL }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            canvas.drawRoundRect(0f, 0f, w, h, 28f, 28f, pBg)
+
+            val cx = w * 0.5f
+            val cy = h * 0.62f
+            val radius = (w * 0.39f).coerceAtMost(h * 0.48f)
+            val oval = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+
+            val totalSegs = 36
+            val startAngle = 165f
+            val sweepTotal = 210f
+            val step = sweepTotal / totalSegs
+            val ratio = (rpm.toFloat() / maxRpm).coerceIn(0f, 1f)
+            val activeSegs = (ratio * totalSegs).toInt()
+
+            for (i in 0 until totalSegs) {
+                val angle = startAngle + i * step
+                val paint = when {
+                    i >= activeSegs -> pSegOff
+                    i >= (totalSegs * 0.80).toInt() -> pSegRed
+                    else -> pSegAmber
+                }
+                canvas.drawArc(oval, angle, step * 0.68f, false, paint)
+            }
+
+            canvas.drawText("$rpm", cx, cy + 15f, pTextBig)
+            canvas.drawText("RPM  (MAX $maxRpm)", cx, cy + 52f, pTextSub)
+
+            val barW = w * 0.36f
+            canvas.drawText("TEMP ${temp}°C", w * 0.24f, h - 46f, pTextSub)
+            canvas.drawRect(w * 0.06f, h - 32f, w * 0.06f + barW * ((temp.coerceIn(0, 120)) / 120f), h - 18f, pBar.apply { color = if (temp > 102) Color.RED else Color.parseColor("#FB923C") })
+
+            canvas.drawText("GAS ${String.format(Locale.US, "%.0f", tps)}%", w * 0.76f, h - 46f, pTextSub)
+            canvas.drawRect(w * 0.58f, h - 32f, w * 0.58f + barW * ((tps.coerceIn(0f, 100f)) / 100f), h - 18f, pBar.apply { color = Color.parseColor("#FF9500") })
         }
     }
 
@@ -179,31 +350,20 @@ class MainActivity : AppCompatActivity() {
             layoutParams = if (peso > 0f) {
                 LinearLayout.LayoutParams(0, 115, peso).apply { setMargins(6, 8, 6, 8) }
             } else {
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120).apply { setMargins(0, 8, 0, 8) }
+                LinearLayout.LayoutParams(-1, 120).apply { setMargins(0, 10, 0, 10) }
             }
         }
     }
 
-    private fun crearTarjeta(padre: LinearLayout, titulo: String, valIni: String, colorHex: String, compacta: Boolean): TextView {
+    private fun crearTarjeta(padre: LinearLayout, titulo: String, valIni: String, colorHex: String): TextView {
         val caja = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#22262E"))
-            setPadding(if (compacta) 18 else 22, if (compacta) 12 else 18, if (compacta) 18 else 22, if (compacta) 12 else 18)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(6, 6, 6, 6)
-            }
+            setBackgroundColor(Color.parseColor("#161B22"))
+            setPadding(18, 12, 18, 12)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(5, 5, 5, 5) }
         }
-        caja.addView(TextView(this).apply {
-            text = titulo
-            textSize = if (compacta) 9.5f else 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-        })
-        val lblVal = TextView(this).apply {
-            text = valIni
-            textSize = if (compacta) 17f else 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(colorHex))
-        }
+        caja.addView(TextView(this).apply { text = titulo; textSize = 9.5f; setTextColor(Color.parseColor("#94A3B8")) })
+        val lblVal = TextView(this).apply { text = valIni; textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor(colorHex)) }
         caja.addView(lblVal)
         padre.addView(caja)
         return lblVal
@@ -214,31 +374,20 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { txtLog.text = "[$hora] $msg\n${txtLog.text}" }
     }
 
-    private fun obtenerDireccionEcu(): Byte {
-        return when (motoSeleccionada) {
-            1 -> 0x12
-            2 -> 0x11
-            else -> 0x10
-        }
-    }
+    private fun obtenerDireccionEcu(): Byte = when (motoSeleccionada) { 1 -> 0x12; 2 -> 0x11; else -> 0x10 }
 
     private fun iniciarConexion() {
         val lista = usbManager?.deviceList?.values?.toList() ?: emptyList()
-        if (lista.isEmpty()) {
-            log("No se detecta cable USB. Activa OTG en Ajustes de Xiaomi.")
-            return
-        }
+        if (lista.isEmpty()) { log("No se detecta cable USB. Activa OTG en Xiaomi."); return }
         val dev = lista[0]
         if (usbManager?.hasPermission(dev) == false) {
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val pi = PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags)
-            usbManager?.requestPermission(dev, pi)
-            log("Acepta el permiso USB en pantalla y pulsa Conectar de nuevo.")
+            usbManager?.requestPermission(dev, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags))
+            log("Acepta el permiso USB y vuelve a pulsar Conectar.")
             return
         }
         thread { conectarFtdi(dev) }
     }
-
     private fun conectarFtdi(dev: UsbDevice) {
         try {
             val intf = dev.getInterface(0)
@@ -261,24 +410,20 @@ class MainActivity : AppCompatActivity() {
             conn.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 500)
             Thread.sleep(25)
 
-            val ecuAddr = obtenerDireccionEcu()
-            val resp = enviarKwp(byteArrayOf(0x81.toByte()), ecuAddr)
+            val resp = enviarKwp(byteArrayOf(0x81.toByte()), obtenerDireccionEcu())
             if (resp.size > 3) {
                 conectado = true
                 runOnUiThread {
                     btnConectar.text = "DESCONECTAR"
                     btnConectar.setBackgroundColor(Color.parseColor("#DC2626"))
+                    txtEstadoConexion.text = "● CONECTADO EN VIVO (10400 BPS)"
+                    txtEstadoConexion.setTextColor(Color.parseColor("#4ADE80"))
+                    cambiarPestana(1)
                 }
-                val nombreEcu = when (motoSeleccionada) {
-                    1 -> "BMW BMS-KP (Nuda 900)"
-                    2 -> "Athena (Benelli TNT 125)"
-                    3 -> "Bosch MEG 1.1 (Smart 452)"
-                    else -> "Marelli MIU1 (Vespa GTS 250)"
-                }
-                log("¡CONECTADO! Centralita $nombreEcu detectada.")
+                log("¡CONECTADO! Abriendo Cuadro S2000 en tiempo real.")
                 bucleDatos()
             } else {
-                log("Sin respuesta del vehículo. Revisa contacto y cables.")
+                log("Sin respuesta de la ECU. Revisa contacto y pines.")
                 desconectar()
             }
         } catch (e: Exception) {
@@ -291,105 +436,103 @@ class MainActivity : AppCompatActivity() {
         val conn = connection ?: return ByteArray(0)
         val out = epOut ?: return ByteArray(0)
         val inp = epIn ?: return ByteArray(0)
-
-        val len = (0x80 + payload.size).toByte()
         val trama = ByteArray(4 + payload.size)
-        trama[0] = len
+        trama[0] = (0x80 + payload.size).toByte()
         trama[1] = destino
         trama[2] = 0xF1.toByte()
         payload.copyInto(trama, 3)
         var sum = 0
         for (i in 0 until trama.size - 1) sum += (trama[i].toInt() and 0xFF)
         trama[trama.size - 1] = (sum and 0xFF).toByte()
-
         conn.bulkTransfer(out, trama, trama.size, 300)
         Thread.sleep(65)
         val buf = ByteArray(128)
         val n = conn.bulkTransfer(inp, buf, buf.size, 300)
         return if (n > 2) buf.copyOfRange(2, n) else ByteArray(0)
     }
+
     private fun bucleDatos() {
         val ecuAddr = obtenerDireccionEcu()
         while (conectado) {
             val r = enviarKwp(byteArrayOf(0x21, 0x01), ecuAddr)
             if (r.size >= 12) {
-                val rpm = if (motoSeleccionada == 2) {
-                    (r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)
-                } else {
-                    ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
-                }
+                val rpm = if (motoSeleccionada == 2) (r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)
+                          else ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
                 val temp = (r[7].toInt() and 0xFF) - 40
-                val bat = String.format(Locale.US, "%.1f", (r[8].toInt() and 0xFF) * 0.1)
+                val batVal = (r[8].toInt() and 0xFF) * 0.1f
                 val tpsRaw = (r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)
-                val tps = String.format(Locale.US, "%.1f", tpsRaw * 0.1)
+                val tpsVal = tpsRaw * 0.1f
 
                 val inj = if (r.size >= 14) String.format(Locale.US, "%.2f", ((r[11].toInt() and 0xFF) * 256 + (r[12].toInt() and 0xFF)) * 0.004) else "--"
                 val ign = if (r.size >= 15) String.format(Locale.US, "%.1f", ((r[13].toInt() and 0xFF) - 64) * 0.5) else "--"
                 val iat = if (r.size >= 16) "${(r[14].toInt() and 0xFF) - 40}" else "--"
-                val lambda = if (r.size >= 18) "${((r[15].toInt() and 0xFF) * 256 + (r[16].toInt() and 0xFF))}" else "--"
+                val lambda = if (r.size >= 18) "${(r[15].toInt() and 0xFF) * 256 + (r[16].toInt() and 0xFF)}" else "--"
                 val mapVal = if (r.size >= 20) "${(r[17].toInt() and 0xFF) * 256 + (r[18].toInt() and 0xFF)}" else "--"
-                val tpsMv = "${(tpsRaw * 5).coerceAtMost(5000)}"
                 val flags = if (r.size >= 21) (r[19].toInt() and 0xFF) else 0
-                val fanTxt = if ((flags and 0x01) != 0) "ENCENDIDO" else "APAGADO"
-                val standTxt = if ((flags and 0x02) != 0) "ACTIVO" else "REPOSO"
 
                 runOnUiThread {
+                    s2000Cluster.rpm = rpm
+                    s2000Cluster.temp = temp
+                    s2000Cluster.tps = tpsVal
+                    s2000Cluster.bat = batVal
+                    s2000Cluster.invalidate()
+
                     txtRpm.text = "$rpm RPM"
                     txtTemp.text = "$temp °C"
-                    txtBat.text = "$bat V"
-                    txtTps.text = "$tps °"
+                    txtBat.text = String.format(Locale.US, "%.1f V", batVal)
+                    txtTps.text = String.format(Locale.US, "%.1f °", tpsVal)
                     txtInj.text = "$inj ms"
                     txtIgn.text = "$ign °"
                     txtLambda.text = "$lambda mV"
                     txtIat.text = "$iat °C"
                     txtMap.text = "$mapVal hPa"
-                    txtTpsMv.text = "$tpsMv mV"
-                    txtFan.text = fanTxt
-                    txtStand.text = standTxt
+                    txtTpsMv.text = "${(tpsRaw * 5).coerceAtMost(5000)} mV"
+                    txtFan.text = if ((flags and 0x01) != 0) "ENCENDIDO" else "APAGADO"
+                    txtStand.text = if ((flags and 0x02) != 0) "ACTIVO" else "REPOSO"
                 }
             }
-            Thread.sleep(250)
+            Thread.sleep(220)
         }
     }
 
     private fun leerErrores() {
-        if (!conectado) { log("Conecta primero el vehículo."); return }
-        val ecuAddr = obtenerDireccionEcu()
+        if (!conectado) { runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }; return }
         thread {
-            log("Leyendo memoria de averías...")
-            val r = enviarKwp(byteArrayOf(0x18, 0x00, 0xFF.toByte(), 0x00), ecuAddr)
-            if (r.isNotEmpty()) log("Respuesta ECU: ${r.joinToString(" ") { "%02X".format(it) }}")
-            else log("No se recibieron códigos de error.")
+            val r = enviarKwp(byteArrayOf(0x18, 0x00, 0xFF.toByte(), 0x00), obtenerDireccionEcu())
+            val hexStr = r.joinToString(" ") { "%02X".format(it) }
+            val diag = when {
+                r.isEmpty() -> "No se recibió respuesta de la memoria de fallos."
+                hexStr.contains("01 15") || hexStr.contains("01 18") -> "Fallo detectado: Sensor Temperatura Motor (ECT)."
+                hexStr.contains("01 20") || hexStr.contains("01 22") -> "Fallo detectado: Sensor Posición Mariposa (TPS)."
+                hexStr.contains("01 30") || hexStr.contains("01 35") -> "Fallo detectado: Sonda Lambda / Calefactor."
+                hexStr.contains("01 05") || hexStr.contains("01 07") -> "Fallo detectado: Sensor Presión Colector (MAP)."
+                hexStr.contains("03 51") || hexStr.contains("03 52") -> "Fallo detectado: Bobina de Encendido."
+                hexStr.contains("02 01") || hexStr.contains("02 02") -> "Fallo detectado: Circuito Inyector."
+                r.size <= 6 -> "✅ SIN AVERÍAS MEMORIZADAS EN LA CENTRALITA."
+                else -> "Códigos detectados en memoria (ver trama HEX abajo)."
+            }
+            runOnUiThread { txtAverias.text = "$diag\n\nTrama bruta ECU (HEX):\n$hexStr" }
         }
     }
-
     private fun borrarErrores() {
-        if (!conectado) { log("Conecta primero el vehículo."); return }
-        val ecuAddr = obtenerDireccionEcu()
+        if (!conectado) { runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }; return }
         thread {
-            log("Borrando errores (0x14)...")
-            val r = enviarKwp(byteArrayOf(0x14, 0xFF.toByte(), 0x00), ecuAddr)
-            if (r.any { it == 0x54.toByte() }) log("¡ÉXITO! Memoria de errores borrada.")
-            else log("Orden enviada. Quita y pon el contacto.")
+            val r = enviarKwp(byteArrayOf(0x14, 0xFF.toByte(), 0x00), obtenerDireccionEcu())
+            val msg = if (r.any { it == 0x54.toByte() }) "✅ MEMORIA DE AVERÍAS BORRADA CORRECTAMENTE." else "Orden enviada. Quita y pon el contacto."
+            runOnUiThread { txtAverias.text = msg }
         }
     }
 
     private fun confirmarResetTps() {
-        if (!conectado) { log("Conecta primero (motor parado, contacto puesto)."); return }
-        val ecuAddr = obtenerDireccionEcu()
-        AlertDialog.Builder(this)
-            .setTitle("Confirmar Reset TPS")
+        if (!conectado) { log("Conecta primero el vehículo."); return }
+        AlertDialog.Builder(this).setTitle("Confirmar Reset TPS")
             .setMessage("Motor PARADO, contacto PUESTO y acelerador sin tocar.\n\n¿Ejecutar puesta a cero del TPS?")
             .setPositiveButton("SÍ, RESETEAR") { _, _ ->
                 thread {
-                    log("Ejecutando autoadaptación TPS...")
-                    val r = enviarKwp(byteArrayOf(0x31, 0x01, 0x00), ecuAddr)
-                    if (r.any { it == 0x71.toByte() }) log("¡RESET TPS COMPLETADO! Quita contacto 15 seg.")
-                    else log("Rutina enviada. Quita contacto 15 seg para guardar.")
+                    val r = enviarKwp(byteArrayOf(0x31, 0x01, 0x00), obtenerDireccionEcu())
+                    log(if (r.any { it == 0x71.toByte() }) "¡RESET TPS COMPLETADO! Quita contacto 15 seg." else "Rutina enviada. Quita contacto 15 seg.")
                 }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+            }.setNegativeButton("Cancelar", null).show()
     }
 
     private fun probarActuador(nombre: String, idActuador: Byte, segundos: Long, ecuAddr: Byte) {
@@ -399,112 +542,71 @@ class MainActivity : AppCompatActivity() {
         enviarKwp(byteArrayOf(0x30, idActuador, 0x07, 0x00), ecuAddr)
         log("Prueba de $nombre finalizada.")
     }
+
     private fun abrirMenuEspecial() {
         if (!conectado) { log("Conecta primero el vehículo."); return }
         val ecuAddr = obtenerDireccionEcu()
-        when (motoSeleccionada) {
-            0 -> {
-                val ops = arrayOf(
-                    "1. Test Actuador: Electroventilador (5 seg)",
-                    "2. Test Actuador: Bomba de Gasolina (3 seg)",
-                    "3. Test Actuador: Bobina Encendido / Relé Inyección"
-                )
-                AlertDialog.Builder(this).setTitle("Vespa GTS 250 - Funciones").setItems(ops) { _, c ->
-                    thread {
-                        when (c) {
-                            0 -> probarActuador("Electroventilador Vespa", 0x01, 5, ecuAddr)
-                            1 -> probarActuador("Bomba Gasolina Vespa", 0x02, 3, ecuAddr)
-                            2 -> probarActuador("Bobina / Inyección Vespa", 0x03, 2, ecuAddr)
-                        }
-                    }
-                }.setNegativeButton("Cerrar", null).show()
-            }
-            1 -> {
-                val ops = arrayOf(
-                    "1. Resetear Aviso Service (Cuadro KOMBI)",
-                    "2. Resetear Adaptaciones Motor (Mezcla / Ralentí)",
-                    "3. Test Actuador: Electroventilador (5 seg)",
-                    "4. Test Actuador: Válvula Ralentí / Mariposa"
-                )
-                AlertDialog.Builder(this).setTitle("Husqvarna Nuda 900 - Funciones").setItems(ops) { _, c ->
-                    thread {
-                        when (c) {
-                            0 -> {
-                                log("Conectando con cuadro KOMBI (0x60)...")
-                                enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
-                                Thread.sleep(100)
-                                enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
-                                log("¡SERVICE RESETEADO! Quita y pon contacto.")
-                            }
-                            1 -> {
-                                log("Borrando adaptaciones BMW BMS-KP...")
-                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
-                                log("¡Adaptaciones borradas! Deja a ralentí 2 min.")
-                            }
-                            2 -> probarActuador("Electroventilador Nuda 900", 0x01, 5, ecuAddr)
-                            3 -> probarActuador("Válvula Ralentí Nuda 900", 0x04, 3, ecuAddr)
-                        }
-                    }
-                }.setNegativeButton("Cerrar", null).show()
-            }
-            2 -> {
-                val ops = arrayOf(
-                    "1. Resetear Valores Autoadaptativos (Lambda / Mezcla)",
-                    "2. Test Actuador: Bomba de Gasolina (3 seg)",
-                    "3. Test Actuador: Electroventilador / Relé Aux"
-                )
-                AlertDialog.Builder(this).setTitle("Benelli TNT 125 - Funciones").setItems(ops) { _, c ->
-                    thread {
-                        when (c) {
-                            0 -> {
-                                log("Reseteando adaptaciones Athena...")
-                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
-                                log("¡Adaptaciones Benelli borradas! Reinicia contacto.")
-                            }
-                            1 -> probarActuador("Bomba Gasolina Benelli", 0x02, 3, ecuAddr)
-                            2 -> probarActuador("Relé Auxiliar Benelli", 0x01, 4, ecuAddr)
-                        }
-                    }
-                }.setNegativeButton("Cerrar", null).show()
-            }
-            3 -> {
-                val ops = arrayOf(
-                    "1. Aprendizaje Embrague y Caja Cambios (Pisar freno)",
-                    "2. Reset Valores Autoadaptativos (Mezcla / Ralentí)",
-                    "3. Test Actuador: Electroventilador (5 seg)",
-                    "4. Test Actuador: Válvula Wastegate Turbo",
-                    "5. Resetear Llave de Revisión (Service Cuadro)"
-                )
-                AlertDialog.Builder(this).setTitle("Smart Roadster 452 - Funciones").setItems(ops) { _, c ->
-                    thread {
-                        when (c) {
-                            0 -> {
-                                log("Ajustando punto de roce embrague...")
-                                enviarKwp(byteArrayOf(0x31, 0x02, 0x01), 0x10)
-                                Thread.sleep(4000)
-                                log("Ajustando horquillas caja de cambios...")
-                                enviarKwp(byteArrayOf(0x31, 0x02, 0x02), 0x10)
-                                log("¡Ajuste embrague/cambio finalizado! Quita contacto 15s.")
-                            }
-                            1 -> {
-                                log("Reseteando valores autoadaptativos Bosch MEG 1.1...")
-                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), 0x10)
-                                log("¡Valores adaptativos borrados! Deja a ralentí 2 min.")
-                            }
-                            2 -> probarActuador("Electroventilador Smart", 0x01, 5, 0x10)
-                            3 -> probarActuador("Válvula Wastegate Turbo", 0x02, 3, 0x10)
-                            4 -> {
-                                log("Reseteando aviso de revisión en cuadro Smart...")
-                                enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
-                                Thread.sleep(100)
-                                enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
-                                log("Orden de Service enviada al cuadro Smart.")
-                            }
-                        }
-                    }
-                }.setNegativeButton("Cerrar", null).show()
-            }
+        val ops = when (motoSeleccionada) {
+            0 -> arrayOf("1. Test Electroventilador (5s)", "2. Test Bomba Gasolina (3s)", "3. Test Bobina / Relé Inyección")
+            1 -> arrayOf("1. Resetear Service (KOMBI)", "2. Reset Adaptaciones Motor", "3. Test Electroventilador (5s)", "4. Test Válvula Ralentí")
+            2 -> arrayOf("1. Reset Valores Autoadaptativos", "2. Test Bomba Gasolina (3s)", "3. Test Relé Auxiliar")
+            else -> arrayOf("1. Aprendizaje Embrague y Cambio", "2. Reset Adaptaciones MEG 1.1", "3. Test Electroventilador (5s)", "4. Test Wastegate Turbo", "5. Reset Service Cuadro")
         }
+        AlertDialog.Builder(this).setTitle("Funciones Especiales").setItems(ops) { _, c ->
+            thread {
+                when (motoSeleccionada) {
+                    0 -> when (c) {
+                        0 -> probarActuador("Electroventilador", 0x01, 5, ecuAddr)
+                        1 -> probarActuador("Bomba Gasolina", 0x02, 3, ecuAddr)
+                        2 -> probarActuador("Bobina", 0x03, 2, ecuAddr)
+                    }
+                    1 -> when (c) {
+                        0 -> {
+                            enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
+                            Thread.sleep(100)
+                            enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
+                            log("Service Nuda reseteado.")
+                        }
+                        1 -> {
+                            enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
+                            log("Adaptaciones Nuda borradas.")
+                        }
+                        2 -> probarActuador("Electroventilador", 0x01, 5, ecuAddr)
+                        3 -> probarActuador("Válvula Ralentí", 0x04, 3, ecuAddr)
+                    }
+                    2 -> when (c) {
+                        0 -> {
+                            enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
+                            log("Adaptaciones Benelli borradas.")
+                        }
+                        1 -> probarActuador("Bomba Gasolina", 0x02, 3, ecuAddr)
+                        2 -> probarActuador("Relé Aux", 0x01, 4, ecuAddr)
+                    }
+                    3 -> when (c) {
+                        0 -> {
+                            log("Ajustando embrague...")
+                            enviarKwp(byteArrayOf(0x31, 0x02, 0x01), 0x10)
+                            Thread.sleep(4000)
+                            log("Ajustando cambio...")
+                            enviarKwp(byteArrayOf(0x31, 0x02, 0x02), 0x10)
+                            log("Ajuste Smart completado. Quita contacto 15s.")
+                        }
+                        1 -> {
+                            enviarKwp(byteArrayOf(0x31, 0x03, 0x00), 0x10)
+                            log("Adaptaciones Smart borradas.")
+                        }
+                        2 -> probarActuador("Electroventilador", 0x01, 5, 0x10)
+                        3 -> probarActuador("Wastegate Turbo", 0x02, 3, 0x10)
+                        4 -> {
+                            enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
+                            Thread.sleep(100)
+                            enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
+                            log("Service Smart reseteado.")
+                        }
+                    }
+                }
+            }
+        }.setNegativeButton("Cerrar", null).show()
     }
 
     private fun desconectar() {
@@ -514,6 +616,8 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             btnConectar.text = "CONECTAR CABLE INPA (USB-OTG)"
             btnConectar.setBackgroundColor(Color.parseColor("#16A34A"))
+            txtEstadoConexion.text = "● DESCONECTADO (MODO ESPERA)"
+            txtEstadoConexion.setTextColor(Color.parseColor("#EF4444"))
         }
         log("Desconectado.")
     }
