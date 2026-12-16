@@ -24,10 +24,11 @@ class MainActivity : AppCompatActivity() {
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
     private var conectado = false
-    private var motoSeleccionada = 0
+    private var motoSeleccionada = 0 // 0=Vespa, 1=Nuda 900, 2=Benelli, 3=Smart 452
 
     private lateinit var btnConectar: Button
     private lateinit var btnService: Button
+    private lateinit var btnSmartClutch: Button
     private lateinit var txtRpm: TextView
     private lateinit var txtTemp: TextView
     private lateinit var txtBat: TextView
@@ -78,7 +79,8 @@ class MainActivity : AppCompatActivity() {
             val motos = arrayOf(
                 "Vespa GTS 250 (2006 - Marelli MIU1)",
                 "Husqvarna Nuda 900 (BMW BMS-KP)",
-                "Benelli TNT 125 (Centralita Athena)"
+                "Benelli TNT 125 (Centralita Athena)",
+                "Smart Roadster 452 (Bosch MEG 1.1)"
             )
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, motos)
             setBackgroundColor(Color.parseColor("#2A303C"))
@@ -86,6 +88,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                     motoSeleccionada = pos
                     btnService.visibility = if (pos == 1) View.VISIBLE else View.GONE
+                    btnSmartClutch.visibility = if (pos == 3) View.VISIBLE else View.GONE
                     if (conectado) desconectar()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -119,13 +122,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(f4)
 
         val f5 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        txtMap = crearTarjeta(f5, "PRESIÓN MAP", "-- hPa", "#A78BFA", true)
+        txtMap = crearTarjeta(f5, "PRESIÓN MAP / TURBO", "-- hPa", "#A78BFA", true)
         txtTpsMv = crearTarjeta(f5, "VOLTAJE TPS", "-- mV", "#E879F9", true)
         root.addView(f5)
 
         val f6 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         txtFan = crearTarjeta(f6, "ELECTROVENTILADOR", "--", "#2DD4BF", true)
-        txtStand = crearTarjeta(f6, "CABALLETE / SEG.", "--", "#94A3B8", true)
+        txtStand = crearTarjeta(f6, "CABALLETE / FRENO", "--", "#94A3B8", true)
         root.addView(f6)
 
         val filaAcc = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -143,6 +146,12 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnService)
 
+        btnSmartClutch = crearBoton("⚙️ AJUSTE EMBRAGUE Y CAMBIO (SMART 452)", "#0D9488").apply {
+            visibility = View.GONE
+            setOnClickListener { confirmarAjusteSmart() }
+        }
+        root.addView(btnSmartClutch)
+
         val cajaLog = LinearLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0F1115"))
             setPadding(18, 18, 18, 18)
@@ -151,7 +160,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         txtLog = TextView(this).apply {
-            text = "[Listo] 12 sensores activos. Elige moto y pulsa Conectar."
+            text = "[Listo] 4 vehículos y 12 sensores activos. Elige y conecta."
             textSize = 11.5f
             setTextColor(Color.parseColor("#94A3B8"))
         }
@@ -207,9 +216,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun obtenerDireccionEcu(): Byte {
         return when (motoSeleccionada) {
-            1 -> 0x12
-            2 -> 0x11
-            else -> 0x10
+            1 -> 0x12 // BMW BMS-KP (Husqvarna Nuda 900)
+            2 -> 0x11 // Athena (Benelli TNT 125)
+            else -> 0x10 // Marelli MIU1 (Vespa) y Bosch MEG 1.1 (Smart 452)
         }
     }
 
@@ -263,12 +272,13 @@ class MainActivity : AppCompatActivity() {
                 val nombreEcu = when (motoSeleccionada) {
                     1 -> "BMW BMS-KP (Nuda 900)"
                     2 -> "Athena (Benelli TNT 125)"
+                    3 -> "Bosch MEG 1.1 (Smart 452)"
                     else -> "Marelli MIU1 (Vespa GTS 250)"
                 }
                 log("¡CONECTADO! Centralita $nombreEcu detectada.")
                 bucleDatos()
             } else {
-                log("Sin respuesta de la moto. Revisa contacto y adaptador.")
+                log("Sin respuesta del vehículo. Revisa contacto y cables.")
                 desconectar()
             }
         } catch (e: Exception) {
@@ -321,7 +331,7 @@ class MainActivity : AppCompatActivity() {
                 val tpsMv = "${(tpsRaw * 5).coerceAtMost(5000)}"
                 val flags = if (r.size >= 21) (r[19].toInt() and 0xFF) else 0
                 val fanTxt = if ((flags and 0x01) != 0) "ENCENDIDO" else "APAGADO"
-                val standTxt = if ((flags and 0x02) != 0) "PUESTO" else "RECOGIDO"
+                val standTxt = if ((flags and 0x02) != 0) "ACTIVO" else "REPOSO"
 
                 runOnUiThread {
                     txtRpm.text = "$rpm RPM"
@@ -343,7 +353,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun leerErrores() {
-        if (!conectado) { log("Conecta primero la moto."); return }
+        if (!conectado) { log("Conecta primero el vehículo."); return }
         val ecuAddr = obtenerDireccionEcu()
         thread {
             log("Leyendo memoria de averías...")
@@ -354,7 +364,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun borrarErrores() {
-        if (!conectado) { log("Conecta primero la moto."); return }
+        if (!conectado) { log("Conecta primero el vehículo."); return }
         val ecuAddr = obtenerDireccionEcu()
         thread {
             log("Borrando errores (0x14)...")
@@ -365,11 +375,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmarResetTps() {
-        if (!conectado) { log("Conecta primero la moto (motor parado, contacto puesto)."); return }
+        if (!conectado) { log("Conecta primero (motor parado, contacto puesto)."); return }
         val ecuAddr = obtenerDireccionEcu()
         AlertDialog.Builder(this)
             .setTitle("Confirmar Reset TPS")
-            .setMessage("Motor PARADO, contacto PUESTO y puño sin tocar.\n\n¿Ejecutar puesta a cero del TPS?")
+            .setMessage("Motor PARADO, contacto PUESTO y acelerador sin tocar.\n\n¿Ejecutar puesta a cero del TPS?")
             .setPositiveButton("SÍ, RESETEAR") { _, _ ->
                 thread {
                     log("Ejecutando autoadaptación TPS...")
@@ -395,6 +405,26 @@ class MainActivity : AppCompatActivity() {
                     val r = enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
                     if (r.any { it == 0x71.toByte() }) log("¡SERVICE RESETEADO! Quita y pon contacto.")
                     else log("Orden de Service enviada al cuadro. Reinicia contacto.")
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun confirmarAjusteSmart() {
+        if (!conectado) { log("Conecta primero el Smart Roadster 452."); return }
+        AlertDialog.Builder(this)
+            .setTitle("Aprendizaje Embrague y Cambio (Smart 452)")
+            .setMessage("1. Motor PARADO, contacto PUESTO.\n2. Palanca en NEUTRO (N) y pie PISANDO EL FRENO.\n\nOirás moverse el actuador de embrague y la caja. ¿Iniciar?")
+            .setPositiveButton("SÍ, INICIAR AJUSTE") { _, _ ->
+                thread {
+                    log("Paso 1/2: Aprendizaje punto de roce embrague...")
+                    enviarKwp(byteArrayOf(0x31, 0x02, 0x01), 0x10)
+                    Thread.sleep(4000)
+                    log("Paso 2/2: Aprendizaje horquillas caja de cambios...")
+                    val r = enviarKwp(byteArrayOf(0x31, 0x02, 0x02), 0x10)
+                    if (r.any { it == 0x71.toByte() }) log("¡AJUSTE COMPLETADO! Quita contacto 15 seg.")
+                    else log("Secuencia enviada. Quita contacto 15 seg y arranca.")
                 }
             }
             .setNegativeButton("Cancelar", null)
