@@ -165,6 +165,9 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { if (!conectado) conectarCentralita() else desconectar() }
         }
         layGaraje.addView(btnConectarEcu)
+        layGaraje.addView(crearBoton("3. DESCONECTAR CABLE Y ECU", "#DC2626").apply {
+            setOnClickListener { desconectar() }
+        })
 
 
         val cardPinout = LinearLayout(this).apply {
