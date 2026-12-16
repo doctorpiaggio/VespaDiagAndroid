@@ -503,7 +503,7 @@ class MainActivity : AppCompatActivity() {
 
 
 
-    private fun enviarKwp(payload: ByteArray, destino: Byte = 0x10): ByteArray {
+        private fun enviarKwp(payload: ByteArray, destino: Byte = 0x10): ByteArray {
         val conn = connection ?: return ByteArray(0)
         val out = epOut ?: return ByteArray(0)
         val inp = epIn ?: return ByteArray(0)
@@ -515,56 +515,98 @@ class MainActivity : AppCompatActivity() {
         var sum = 0
         for (i in 0 until trama.size - 1) sum += (trama[i].toInt() and 0xFF)
         trama[trama.size - 1] = (sum and 0xFF).toByte()
+
         conn.bulkTransfer(out, trama, trama.size, 300)
-        Thread.sleep(65)
+        Thread.sleep(75)
         val buf = ByteArray(128)
         val n = conn.bulkTransfer(inp, buf, buf.size, 300)
-        return if (n > 2) buf.copyOfRange(2, n) else ByteArray(0)
+        if (n <= 2) return ByteArray(0)
+        val rxLimpio = buf.copyOfRange(2, n)
+        // Eliminar el eco de nuestra propia trama enviada si el cable lo devuelve
+        return if (rxLimpio.size > trama.size && rxLimpio[0] == trama[0] && rxLimpio[1] == trama[1]) {
+            rxLimpio.copyOfRange(trama.size, rxLimpio.size)
+        } else {
+            rxLimpio
+        }
     }
 
-    private fun bucleDatos() {
+
+        private fun bucleDatos() {
         val ecuAddr = obtenerDireccionEcu()
+        var primerCiclo = true
         while (conectado) {
-            val r = enviarKwp(byteArrayOf(0x21, 0x01), ecuAddr)
-            if (r.size >= 12) {
-                val rpm = if (motoSeleccionada == 2) (r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)
-                          else ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
-                val temp = (r[7].toInt() and 0xFF) - 40
-                val batVal = (r[8].toInt() and 0xFF) * 0.1f
-                val tpsRaw = (r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)
-                val tpsVal = tpsRaw * 0.1f
-
-                val inj = if (r.size >= 14) String.format(Locale.US, "%.2f", ((r[11].toInt() and 0xFF) * 256 + (r[12].toInt() and 0xFF)) * 0.004) else "--"
-                val ign = if (r.size >= 15) String.format(Locale.US, "%.1f", ((r[13].toInt() and 0xFF) - 64) * 0.5) else "--"
-                val iat = if (r.size >= 16) "${(r[14].toInt() and 0xFF) - 40}" else "--"
-                val lambda = if (r.size >= 18) "${(r[15].toInt() and 0xFF) * 256 + (r[16].toInt() and 0xFF)}" else "--"
-                val mapVal = if (r.size >= 20) "${(r[17].toInt() and 0xFF) * 256 + (r[18].toInt() and 0xFF)}" else "--"
-                val flags = if (r.size >= 21) (r[19].toInt() and 0xFF) else 0
-
-                runOnUiThread {
-                    s2000Cluster.rpm = rpm
-                    s2000Cluster.temp = temp
-                    s2000Cluster.tps = tpsVal
-                    s2000Cluster.bat = batVal
-                    s2000Cluster.invalidate()
-
-                    txtRpm.text = "$rpm RPM"
-                    txtTemp.text = "$temp °C"
-                    txtBat.text = String.format(Locale.US, "%.1f V", batVal)
-                    txtTps.text = String.format(Locale.US, "%.1f °", tpsVal)
-                    txtInj.text = "$inj ms"
-                    txtIgn.text = "$ign °"
-                    txtLambda.text = "$lambda mV"
-                    txtIat.text = "$iat °C"
-                    txtMap.text = "$mapVal hPa"
-                    txtTpsMv.text = "${(tpsRaw * 5).coerceAtMost(5000)} mV"
-                    txtFan.text = if ((flags and 0x01) != 0) "ENCENDIDO" else "APAGADO"
-                    txtStand.text = if ((flags and 0x02) != 0) "ACTIVO" else "REPOSO"
+            if (motoSeleccionada == 0) {
+                // Lectura específica Magneti Marelli MIU1 (Vespa GTS 250)
+                val r3 = enviarKwp(byteArrayOf(0x21, 0x03), ecuAddr)
+                val r4 = enviarKwp(byteArrayOf(0x21, 0x04), ecuAddr)
+                if (primerCiclo) {
+                    log("MIU1 RX03: ${r3.joinToString(" ") { "%02X".format(it) }}")
+                    log("MIU1 RX04: ${r4.joinToString(" ") { "%02X".format(it) }}")
+                    primerCiclo = false
+                }
+                if (r3.size >= 10) {
+                    val rpm = ((r3[5].toInt() and 0xFF) * 256 + (r3[6].toInt() and 0xFF)) / 4
+                    val batVal = (r3[7].toInt() and 0xFF) * 0.1f
+                    val temp = (r3[8].toInt() and 0xFF) - 40
+                    val iat = (r3[9].toInt() and 0xFF) - 40
+                    runOnUiThread {
+                        s2000Cluster.rpm = rpm
+                        s2000Cluster.temp = temp
+                        s2000Cluster.bat = batVal
+                        s2000Cluster.invalidate()
+                        txtRpm.text = "$rpm RPM"
+                        txtTemp.text = "$temp °C"
+                        txtBat.text = String.format(Locale.US, "%.1f V", batVal)
+                        txtIat.text = "$iat °C"
+                    }
+                }
+                if (r4.size >= 11) {
+                    val tpsRaw = (r4[5].toInt() and 0xFF) * 256 + (r4[6].toInt() and 0xFF)
+                    val tpsVal = tpsRaw * 0.1f
+                    val inj = String.format(Locale.US, "%.2f", ((r4[7].toInt() and 0xFF) * 256 + (r4[8].toInt() and 0xFF)) * 0.004)
+                    val ign = String.format(Locale.US, "%.1f", ((r4[9].toInt() and 0xFF) - 64) * 0.5)
+                    val lambda = if (r4.size >= 12) "${(r4[10].toInt() and 0xFF) * 4}" else "--"
+                    runOnUiThread {
+                        s2000Cluster.tps = tpsVal
+                        s2000Cluster.invalidate()
+                        txtTps.text = String.format(Locale.US, "%.1f °", tpsVal)
+                        txtTpsMv.text = "${(tpsRaw * 5).coerceAtMost(5000)} mV"
+                        txtInj.text = "$inj ms"
+                        txtIgn.text = "$ign °"
+                        txtLambda.text = "$lambda mV"
+                    }
+                }
+            } else {
+                val r = enviarKwp(byteArrayOf(0x21, 0x01), ecuAddr)
+                if (primerCiclo && r.isNotEmpty()) {
+                    log("ECU RX01: ${r.joinToString(" ") { "%02X".format(it) }}")
+                    primerCiclo = false
+                }
+                if (r.size >= 12) {
+                    val rpm = if (motoSeleccionada == 2) (r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)
+                              else ((r[5].toInt() and 0xFF) * 256 + (r[6].toInt() and 0xFF)) / 4
+                    val temp = (r[7].toInt() and 0xFF) - 40
+                    val batVal = (r[8].toInt() and 0xFF) * 0.1f
+                    val tpsRaw = (r[9].toInt() and 0xFF) * 256 + (r[10].toInt() and 0xFF)
+                    val tpsVal = tpsRaw * 0.1f
+                    runOnUiThread {
+                        s2000Cluster.rpm = rpm
+                        s2000Cluster.temp = temp
+                        s2000Cluster.tps = tpsVal
+                        s2000Cluster.bat = batVal
+                        s2000Cluster.invalidate()
+                        txtRpm.text = "$rpm RPM"
+                        txtTemp.text = "$temp °C"
+                        txtBat.text = String.format(Locale.US, "%.1f V", batVal)
+                        txtTps.text = String.format(Locale.US, "%.1f °", tpsVal)
+                        txtTpsMv.text = "${(tpsRaw * 5).coerceAtMost(5000)} mV"
+                    }
                 }
             }
             Thread.sleep(220)
         }
     }
+
 
     private fun leerErrores() {
         if (!conectado) { runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }; return }
@@ -606,13 +648,16 @@ class MainActivity : AppCompatActivity() {
             }.setNegativeButton("Cancelar", null).show()
     }
 
-    private fun probarActuador(nombre: String, idActuador: Byte, segundos: Long, ecuAddr: Byte) {
-        log("Probando $nombre (${segundos}s)...")
-        enviarKwp(byteArrayOf(0x30, idActuador, 0x07, 0x01), ecuAddr)
+        private fun probarActuador(nombre: String, idActuador: Byte, segundos: Long, ecuAddr: Byte) {
+        val idReal = if (motoSeleccionada == 0 && idActuador == 0x01.toByte()) 0x05.toByte() else idActuador
+        log("Activando $nombre (ID ${"%02X".format(idReal)}) por ${segundos}s...")
+        val rOn = enviarKwp(byteArrayOf(0x30, idReal, 0x07, 0xFF.toByte()), ecuAddr)
+        log("Resp ECU: ${rOn.joinToString(" ") { "%02X".format(it) }}")
         Thread.sleep(segundos * 1000)
-        enviarKwp(byteArrayOf(0x30, idActuador, 0x07, 0x00), ecuAddr)
+        enviarKwp(byteArrayOf(0x30, idReal, 0x00, 0x00), ecuAddr)
         log("Prueba de $nombre finalizada.")
     }
+
 
     private fun abrirMenuEspecial() {
         if (!conectado) { log("Conecta primero el vehículo."); return }
