@@ -83,17 +83,19 @@ class MainActivity : AppCompatActivity() {
         }
         header.addView(txtEstadoConexion)
 
-        val tabBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val tabBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val nombresTabs = listOf("GARAJE", "CUADRO", "AVERÍAS", "TALLER")
         tabBtns = nombresTabs.mapIndexed { idx, nombre ->
             Button(this).apply {
                 text = nombre
-                textSize = 11.5f
+                textSize = 11f
+                setPadding(0, 0, 0, 0)
                 setTypeface(null, Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, 95, 1f).apply { setMargins(4, 0, 4, 0) }
+                layoutParams = LinearLayout.LayoutParams(0, 115, 1f).apply { setMargins(4, 0, 4, 0) }
                 setOnClickListener { cambiarPestana(idx) }
             }.also { tabBar.addView(it) }
         }
+
         header.addView(tabBar)
         root.addView(header)
         vistaGaraje = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
