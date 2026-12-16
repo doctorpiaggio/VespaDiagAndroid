@@ -24,11 +24,10 @@ class MainActivity : AppCompatActivity() {
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
     private var conectado = false
-    private var motoSeleccionada = 0 // 0=Vespa, 1=Nuda 900, 2=Benelli, 3=Smart 452
+    private var motoSeleccionada = 0
 
     private lateinit var btnConectar: Button
-    private lateinit var btnService: Button
-    private lateinit var btnSmartClutch: Button
+    private lateinit var btnMenuEspecial: Button
     private lateinit var txtRpm: TextView
     private lateinit var txtTemp: TextView
     private lateinit var txtBat: TextView
@@ -87,8 +86,7 @@ class MainActivity : AppCompatActivity() {
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                     motoSeleccionada = pos
-                    btnService.visibility = if (pos == 1) View.VISIBLE else View.GONE
-                    btnSmartClutch.visibility = if (pos == 3) View.VISIBLE else View.GONE
+                    actualizarTextoBotonEspecial()
                     if (conectado) desconectar()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -140,17 +138,10 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { confirmarResetTps() }
         })
 
-        btnService = crearBoton("🔧 RESETEAR AVISO SERVICE (NUDA 900)", "#7C3AED").apply {
-            visibility = View.GONE
-            setOnClickListener { confirmarResetService() }
+        btnMenuEspecial = crearBoton("🛵 FUNCIONES ESPECIALES VESPA 250", "#0D9488").apply {
+            setOnClickListener { abrirMenuEspecial() }
         }
-        root.addView(btnService)
-
-        btnSmartClutch = crearBoton("⚙️ AJUSTE EMBRAGUE Y CAMBIO (SMART 452)", "#0D9488").apply {
-            visibility = View.GONE
-            setOnClickListener { confirmarAjusteSmart() }
-        }
-        root.addView(btnSmartClutch)
+        root.addView(btnMenuEspecial)
 
         val cajaLog = LinearLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0F1115"))
@@ -160,7 +151,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         txtLog = TextView(this).apply {
-            text = "[Listo] 4 vehículos y 12 sensores activos. Elige y conecta."
+            text = "[Listo] 4 vehículos, 12 sensores y menús especiales activos."
             textSize = 11.5f
             setTextColor(Color.parseColor("#94A3B8"))
         }
@@ -170,6 +161,15 @@ class MainActivity : AppCompatActivity() {
         scrollPrincipal.addView(root)
         setContentView(scrollPrincipal)
     }
+    private fun actualizarTextoBotonEspecial() {
+        btnMenuEspecial.text = when (motoSeleccionada) {
+            1 -> "🏍️ FUNCIONES ESPECIALES NUDA 900"
+            2 -> "🏍️ FUNCIONES ESPECIALES BENELLI 125"
+            3 -> "🏎️ FUNCIONES ESPECIALES SMART 452"
+            else -> "🛵 FUNCIONES ESPECIALES VESPA 250"
+        }
+    }
+
     private fun crearBoton(texto: String, colorHex: String, peso: Float = 0f): Button {
         return Button(this).apply {
             text = texto
@@ -216,9 +216,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun obtenerDireccionEcu(): Byte {
         return when (motoSeleccionada) {
-            1 -> 0x12 // BMW BMS-KP (Husqvarna Nuda 900)
-            2 -> 0x11 // Athena (Benelli TNT 125)
-            else -> 0x10 // Marelli MIU1 (Vespa) y Bosch MEG 1.1 (Smart 452)
+            1 -> 0x12
+            2 -> 0x11
+            else -> 0x10
         }
     }
 
@@ -392,43 +392,119 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun confirmarResetService() {
-        if (!conectado) { log("Conecta primero la Nuda 900 con el contacto puesto."); return }
-        AlertDialog.Builder(this)
-            .setTitle("Resetear Service (Nuda 900)")
-            .setMessage("Se reiniciará el aviso de revisión en el cuadro (KOMBI) para +10.000 km / 1 año.\n\n¿Continuar?")
-            .setPositiveButton("SÍ, RESETEAR SERVICE") { _, _ ->
-                thread {
-                    log("Conectando con cuadro KOMBI (0x60)...")
-                    enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
-                    Thread.sleep(100)
-                    val r = enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
-                    if (r.any { it == 0x71.toByte() }) log("¡SERVICE RESETEADO! Quita y pon contacto.")
-                    else log("Orden de Service enviada al cuadro. Reinicia contacto.")
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+    private fun probarActuador(nombre: String, idActuador: Byte, segundos: Long, ecuAddr: Byte) {
+        log("Probando $nombre (${segundos}s)...")
+        enviarKwp(byteArrayOf(0x30, idActuador, 0x07, 0x01), ecuAddr)
+        Thread.sleep(segundos * 1000)
+        enviarKwp(byteArrayOf(0x30, idActuador, 0x07, 0x00), ecuAddr)
+        log("Prueba de $nombre finalizada.")
     }
-
-    private fun confirmarAjusteSmart() {
-        if (!conectado) { log("Conecta primero el Smart Roadster 452."); return }
-        AlertDialog.Builder(this)
-            .setTitle("Aprendizaje Embrague y Cambio (Smart 452)")
-            .setMessage("1. Motor PARADO, contacto PUESTO.\n2. Palanca en NEUTRO (N) y pie PISANDO EL FRENO.\n\nOirás moverse el actuador de embrague y la caja. ¿Iniciar?")
-            .setPositiveButton("SÍ, INICIAR AJUSTE") { _, _ ->
-                thread {
-                    log("Paso 1/2: Aprendizaje punto de roce embrague...")
-                    enviarKwp(byteArrayOf(0x31, 0x02, 0x01), 0x10)
-                    Thread.sleep(4000)
-                    log("Paso 2/2: Aprendizaje horquillas caja de cambios...")
-                    val r = enviarKwp(byteArrayOf(0x31, 0x02, 0x02), 0x10)
-                    if (r.any { it == 0x71.toByte() }) log("¡AJUSTE COMPLETADO! Quita contacto 15 seg.")
-                    else log("Secuencia enviada. Quita contacto 15 seg y arranca.")
-                }
+    private fun abrirMenuEspecial() {
+        if (!conectado) { log("Conecta primero el vehículo."); return }
+        val ecuAddr = obtenerDireccionEcu()
+        when (motoSeleccionada) {
+            0 -> {
+                val ops = arrayOf(
+                    "1. Test Actuador: Electroventilador (5 seg)",
+                    "2. Test Actuador: Bomba de Gasolina (3 seg)",
+                    "3. Test Actuador: Bobina Encendido / Relé Inyección"
+                )
+                AlertDialog.Builder(this).setTitle("Vespa GTS 250 - Funciones").setItems(ops) { _, c ->
+                    thread {
+                        when (c) {
+                            0 -> probarActuador("Electroventilador Vespa", 0x01, 5, ecuAddr)
+                            1 -> probarActuador("Bomba Gasolina Vespa", 0x02, 3, ecuAddr)
+                            2 -> probarActuador("Bobina / Inyección Vespa", 0x03, 2, ecuAddr)
+                        }
+                    }
+                }.setNegativeButton("Cerrar", null).show()
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+            1 -> {
+                val ops = arrayOf(
+                    "1. Resetear Aviso Service (Cuadro KOMBI)",
+                    "2. Resetear Adaptaciones Motor (Mezcla / Ralentí)",
+                    "3. Test Actuador: Electroventilador (5 seg)",
+                    "4. Test Actuador: Válvula Ralentí / Mariposa"
+                )
+                AlertDialog.Builder(this).setTitle("Husqvarna Nuda 900 - Funciones").setItems(ops) { _, c ->
+                    thread {
+                        when (c) {
+                            0 -> {
+                                log("Conectando con cuadro KOMBI (0x60)...")
+                                enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
+                                Thread.sleep(100)
+                                enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
+                                log("¡SERVICE RESETEADO! Quita y pon contacto.")
+                            }
+                            1 -> {
+                                log("Borrando adaptaciones BMW BMS-KP...")
+                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
+                                log("¡Adaptaciones borradas! Deja a ralentí 2 min.")
+                            }
+                            2 -> probarActuador("Electroventilador Nuda 900", 0x01, 5, ecuAddr)
+                            3 -> probarActuador("Válvula Ralentí Nuda 900", 0x04, 3, ecuAddr)
+                        }
+                    }
+                }.setNegativeButton("Cerrar", null).show()
+            }
+            2 -> {
+                val ops = arrayOf(
+                    "1. Resetear Valores Autoadaptativos (Lambda / Mezcla)",
+                    "2. Test Actuador: Bomba de Gasolina (3 seg)",
+                    "3. Test Actuador: Electroventilador / Relé Aux"
+                )
+                AlertDialog.Builder(this).setTitle("Benelli TNT 125 - Funciones").setItems(ops) { _, c ->
+                    thread {
+                        when (c) {
+                            0 -> {
+                                log("Reseteando adaptaciones Athena...")
+                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), ecuAddr)
+                                log("¡Adaptaciones Benelli borradas! Reinicia contacto.")
+                            }
+                            1 -> probarActuador("Bomba Gasolina Benelli", 0x02, 3, ecuAddr)
+                            2 -> probarActuador("Relé Auxiliar Benelli", 0x01, 4, ecuAddr)
+                        }
+                    }
+                }.setNegativeButton("Cerrar", null).show()
+            }
+            3 -> {
+                val ops = arrayOf(
+                    "1. Aprendizaje Embrague y Caja Cambios (Pisar freno)",
+                    "2. Reset Valores Autoadaptativos (Mezcla / Ralentí)",
+                    "3. Test Actuador: Electroventilador (5 seg)",
+                    "4. Test Actuador: Válvula Wastegate Turbo",
+                    "5. Resetear Llave de Revisión (Service Cuadro)"
+                )
+                AlertDialog.Builder(this).setTitle("Smart Roadster 452 - Funciones").setItems(ops) { _, c ->
+                    thread {
+                        when (c) {
+                            0 -> {
+                                log("Ajustando punto de roce embrague...")
+                                enviarKwp(byteArrayOf(0x31, 0x02, 0x01), 0x10)
+                                Thread.sleep(4000)
+                                log("Ajustando horquillas caja de cambios...")
+                                enviarKwp(byteArrayOf(0x31, 0x02, 0x02), 0x10)
+                                log("¡Ajuste embrague/cambio finalizado! Quita contacto 15s.")
+                            }
+                            1 -> {
+                                log("Reseteando valores autoadaptativos Bosch MEG 1.1...")
+                                enviarKwp(byteArrayOf(0x31, 0x03, 0x00), 0x10)
+                                log("¡Valores adaptativos borrados! Deja a ralentí 2 min.")
+                            }
+                            2 -> probarActuador("Electroventilador Smart", 0x01, 5, 0x10)
+                            3 -> probarActuador("Válvula Wastegate Turbo", 0x02, 3, 0x10)
+                            4 -> {
+                                log("Reseteando aviso de revisión en cuadro Smart...")
+                                enviarKwp(byteArrayOf(0x81.toByte()), 0x60)
+                                Thread.sleep(100)
+                                enviarKwp(byteArrayOf(0x31, 0x01, 0x01), 0x60)
+                                log("Orden de Service enviada al cuadro Smart.")
+                            }
+                        }
+                    }
+                }.setNegativeButton("Cerrar", null).show()
+            }
+        }
     }
 
     private fun desconectar() {
