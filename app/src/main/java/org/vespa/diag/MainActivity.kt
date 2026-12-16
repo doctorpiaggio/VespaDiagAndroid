@@ -23,6 +23,8 @@ class MainActivity : AppCompatActivity() {
     private var epIn: UsbEndpoint? = null
     private var epOut: UsbEndpoint? = null
     private var conectado = false
+    private var pausarBucle = false
+
     private var motoSeleccionada = 0
 
     private lateinit var vistaGaraje: ScrollView
@@ -535,6 +537,8 @@ class MainActivity : AppCompatActivity() {
         val ecuAddr = obtenerDireccionEcu()
         var primerCiclo = true
         while (conectado) {
+            if (pausarBucle) { Thread.sleep(100); continue }
+
             if (motoSeleccionada == 0) {
                 // Lectura específica Magneti Marelli MIU1 (Vespa GTS 250)
                 val r3 = enviarKwp(byteArrayOf(0x21, 0x03), ecuAddr)
@@ -608,25 +612,36 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun leerErrores() {
-        if (!conectado) { runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }; return }
+        private fun leerErrores() {
+        if (!conectado) {
+            runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }
+            return
+        }
         thread {
-            val r = enviarKwp(byteArrayOf(0x18, 0x00, 0xFF.toByte(), 0x00), obtenerDireccionEcu())
+            pausarBucle = true
+            Thread.sleep(300)
+            val basura = ByteArray(128)
+            epIn?.let { connection?.bulkTransfer(it, basura, basura.size, 80) }
+
+            val r = enviarKwp(byteArrayOf(0x18, 0x00, 0x00, 0x00), obtenerDireccionEcu())
+            pausarBucle = false
+
             val hexStr = r.joinToString(" ") { "%02X".format(it) }
             val diag = when {
                 r.isEmpty() -> "No se recibió respuesta de la memoria de fallos."
-                hexStr.contains("01 15") || hexStr.contains("01 18") -> "Fallo detectado: Sensor Temperatura Motor (ECT)."
-                hexStr.contains("01 20") || hexStr.contains("01 22") -> "Fallo detectado: Sensor Posición Mariposa (TPS)."
-                hexStr.contains("01 30") || hexStr.contains("01 35") -> "Fallo detectado: Sonda Lambda / Calefactor."
-                hexStr.contains("01 05") || hexStr.contains("01 07") -> "Fallo detectado: Sensor Presión Colector (MAP)."
-                hexStr.contains("03 51") || hexStr.contains("03 52") -> "Fallo detectado: Bobina de Encendido."
-                hexStr.contains("02 01") || hexStr.contains("02 02") -> "Fallo detectado: Circuito Inyector."
-                r.size <= 6 -> "✅ SIN AVERÍAS MEMORIZADAS EN LA CENTRALITA."
-                else -> "Códigos detectados en memoria (ver trama HEX abajo)."
+                r.contains(0x58.toByte()) && r.size <= 6 -> "✅ CERO AVERÍAS MEMORIZADAS EN LA CENTRALITA."
+                hexStr.contains("01 15") || hexStr.contains("01 18") -> "⚠️ Fallo: Sensor Temperatura Motor (ECT)."
+                hexStr.contains("01 20") || hexStr.contains("01 22") -> "⚠️ Fallo: Sensor Posición Mariposa (TPS)."
+                hexStr.contains("01 30") || hexStr.contains("01 35") -> "⚠️ Fallo: Sonda Lambda / Calefactor."
+                hexStr.contains("01 05") || hexStr.contains("01 07") -> "⚠️ Fallo: Sensor Presión Colector (MAP)."
+                hexStr.contains("03 51") || hexStr.contains("03 52") -> "⚠️ Fallo: Bobina de Encendido."
+                hexStr.contains("02 01") || hexStr.contains("02 02") -> "⚠️ Fallo: Circuito Inyector."
+                else -> "⚠️ Código(s) detectado(s) en memoria (ver HEX abajo)."
             }
-            runOnUiThread { txtAverias.text = "$diag\n\nTrama bruta ECU (HEX):\n$hexStr" }
+            runOnUiThread { txtAverias.text = "$diag\n\nTrama limpia ECU (HEX):\n$hexStr" }
         }
     }
+
     private fun borrarErrores() {
         if (!conectado) { runOnUiThread { txtAverias.text = "⚠️ Conecta primero el vehículo en la pestaña GARAJE." }; return }
         thread {
